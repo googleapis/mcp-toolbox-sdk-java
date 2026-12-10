@@ -1,6 +1,6 @@
 {
-  "bump-minor-pre-major": true,
-  "bump-patch-for-minor-pre-major": true,
+  "bump-minor-pre-major": false,
+  "bump-patch-for-minor-pre-major": false,
   "include-v-in-tag": true,
   "include-component-in-tag": false,
   "changelog-sections": [
@@ -29,7 +29,12 @@
       "package-name": "mcp-toolbox-sdk-java",
       "extra-files": [
         "README.md",
-        "example/README.md"
+        "example/README.md",
+        "example/pom.xml",
+        "demo-applications/cymbal-transit/README.md",
+        "demo-applications/cymbal-transit/pom.xml",
+        "demo-applications/spring-boot-postgres/README.md",
+        "demo-applications/spring-boot-postgres/pom.xml"
       ]
     }
   },
