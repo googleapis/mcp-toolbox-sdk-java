@@ -67,7 +67,9 @@ public interface McpToolboxClient {
    * {@code ".."} and names that are not valid Unicode text are rejected before any request is sent.
    *
    * @param toolsetName The name of the toolset to load (or null for all).
-   * @param paramBinds A map of Tool Name -> (Parameter Name -> Value) to pre-bind.
+   * @param paramBinds A map of Tool Name -> (Parameter Name -> Value) to pre-bind. Binding a
+   *     parameter populated from an authentication service fails with {@link
+   *     IllegalArgumentException}.
    * @param authBinds A map of Tool Name -> (Service Name -> Token Getter) to pre-bind.
    * @param strict If true, throws an exception if bindings refer to tools that do not exist in the
    *     fetched toolset.
