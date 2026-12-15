@@ -41,6 +41,7 @@ Databases or APIs) managed by Toolbox into your Agentic applications. It is a fr
   - [Why Bind Parameters?](#why-bind-parameters)
   - [Option A: Static Binding](#option-a-static-binding)
   - [Option B: Dynamic Binding](#option-b-dynamic-binding)
+- [Security Defaults](#security-defaults)
 - [Error Handling](#error-handling)
 - [Contributing](#contributing)
 - [License](#license)
@@ -421,6 +422,10 @@ client.loadTool("check-order-status").thenCompose(tool -> {
 > [!IMPORTANT]
 >
 > You don't need to modify tool configurations to bind parameter values.
+
+## Security Defaults
+
+* A toolset name is sent as a single URL path segment. Every character other than ASCII letters, digits and `- . _ ~ ! $ & ' ( ) * + , ; = : @` is percent-encoded as UTF-8, so characters such as `/`, `\`, `?`, `#`, `%`, spaces, control characters and non-ASCII text cannot change the request path. The names `.` and `..`, and names that are not valid Unicode text, are rejected before any request is sent.
 
 ## Error Handling
 

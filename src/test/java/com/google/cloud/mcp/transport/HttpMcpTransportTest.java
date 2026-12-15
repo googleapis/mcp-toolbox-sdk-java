@@ -18,7 +18,9 @@ package com.google.cloud.mcp.transport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -37,6 +39,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -473,6 +476,31 @@ class HttpMcpTransportTest {
         tool.parameters().stream().filter(p -> p.name().equals("p2")).findFirst().get();
     assertFalse(p2.required());
     assertEquals("string", p2.type());
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void testListTools_withInvalidMetadataHeaderName_failsFuture() throws Exception {
+    HttpResponse<String> mockInitResponse = mock(HttpResponse.class);
+    when(mockInitResponse.statusCode()).thenReturn(200);
+    when(mockInitResponse.body())
+        .thenReturn(
+            "{\"jsonrpc\":\"2.0\",\"id\":\"1\",\"result\":{\"protocolVersion\":\"2025-11-25\"}}");
+
+    HttpResponse<String> mockInitializedResponse = mock(HttpResponse.class);
+    when(mockInitializedResponse.statusCode()).thenReturn(200);
+    when(mockInitializedResponse.body()).thenReturn("");
+
+    when(mockClient.<String>sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+        .thenReturn(CompletableFuture.completedFuture(mockInitResponse))
+        .thenReturn(CompletableFuture.completedFuture(mockInitializedResponse));
+
+    CompletableFuture<TransportManifest> future =
+        transport.listTools("", Map.of("bad header", "v"));
+    ExecutionException ex = assertThrows(ExecutionException.class, future::get);
+    assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+    verify(mockClient, times(2))
+        .sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
   }
 
   @Test

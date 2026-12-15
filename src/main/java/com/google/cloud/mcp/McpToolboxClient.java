@@ -49,6 +49,10 @@ public interface McpToolboxClient {
   /**
    * Loads a specific toolset by name (if supported by server).
    *
+   * <p>{@code toolsetName} is sent as a single URL path segment; every character other than ASCII
+   * letters, digits and {@code -._~!$&'()*+,;=:@} is percent-encoded as UTF-8; {@code "."} and
+   * {@code ".."} and names that are not valid Unicode text are rejected before any request is sent.
+   *
    * @param toolsetName The name of the toolset to load.
    * @return A CompletableFuture containing the map of Tool definitions (Key: Tool Name).
    */
@@ -57,6 +61,10 @@ public interface McpToolboxClient {
   /**
    * Loads a toolset (or all tools if toolsetName is null) and applies bindings. Returns a map of
    * configured Tool objects rather than just definitions.
+   *
+   * <p>{@code toolsetName} is sent as a single URL path segment; every character other than ASCII
+   * letters, digits and {@code -._~!$&'()*+,;=:@} is percent-encoded as UTF-8; {@code "."} and
+   * {@code ".."} and names that are not valid Unicode text are rejected before any request is sent.
    *
    * @param toolsetName The name of the toolset to load (or null for all).
    * @param paramBinds A map of Tool Name -> (Parameter Name -> Value) to pre-bind.

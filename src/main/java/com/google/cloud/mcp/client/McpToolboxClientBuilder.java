@@ -109,8 +109,8 @@ public final class McpToolboxClientBuilder implements McpToolboxClient.Builder {
     if (baseUrl == null || baseUrl.isEmpty()) {
       throw new IllegalArgumentException("Base URL must be provided");
     }
-    // Normalize URL: remove trailing slash if present
-    if (baseUrl.endsWith("/")) {
+    // Normalize URL: remove trailing slash if present (when no query string)
+    if (baseUrl.endsWith("/") && baseUrl.indexOf('?') < 0) {
       baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
     }
 
