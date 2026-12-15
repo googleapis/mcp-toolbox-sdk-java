@@ -149,6 +149,9 @@ public class Tool {
   /**
    * Registers an authentication token getter for a specific service.
    *
+   * <p>The token returned by the getter is sent as returned in the {@code <serviceName>_token}
+   * header, including an empty string; a {@code null} token sends no header.
+   *
    * @param serviceName The name of the service.
    * @param getter The token getter.
    * @return A new tool instance with the token getter registered.

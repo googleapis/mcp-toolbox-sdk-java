@@ -266,16 +266,16 @@ public abstract class BaseMcpTransport implements Transport {
   protected abstract void applyProtocolHeaders(final HttpRequest.Builder builder);
 
   private URI toolsetUri(final String toolsetName) {
+    URI base = URI.create(baseUrl);
+    if (base.getRawAuthority() == null) {
+      throw new IllegalArgumentException("Base URL must include a host: " + baseUrl);
+    }
     if (toolsetName == null || toolsetName.isEmpty()) {
-      return URI.create(baseUrl);
+      return base;
     }
     if (".".equals(toolsetName) || "..".equals(toolsetName)) {
       throw new IllegalArgumentException(
           "Invalid toolset name '" + toolsetName + "'. Toolset names must not be '.' or '..'.");
-    }
-    URI base = URI.create(baseUrl);
-    if (base.getRawAuthority() == null) {
-      throw new IllegalArgumentException("Base URL must include a host: " + baseUrl);
     }
     String path = base.getRawPath();
     if (path.endsWith("/")) {

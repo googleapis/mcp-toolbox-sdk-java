@@ -46,6 +46,7 @@ class ToolsetUrlTest {
     return Stream.of(
         Arguments.of("my-toolset", "/mcp/my-toolset"),
         Arguments.of("my_toolset.v2", "/mcp/my_toolset.v2"),
+        Arguments.of("AZaz09", "/mcp/AZaz09"),
         Arguments.of(
             "../admin/internal?debug=true#frag", "/mcp/..%2Fadmin%2Finternal%3Fdebug=true%23frag"),
         Arguments.of("a/b", "/mcp/a%2Fb"),
@@ -306,6 +307,20 @@ class ToolsetUrlTest {
         assertThrows(
             CompletionException.class,
             () -> new HttpMcpTransport("http:///mcp").listTools("x", Map.of()).join());
+    IllegalArgumentException cause =
+        assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+    assertTrue(
+        cause.getMessage().contains("Base URL must include a host"),
+        "Expected 'Base URL must include a host', got: " + cause.getMessage());
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  void baseUrlWithEmptyAuthorityAndEmptyToolsetName_isRejected(String toolsetName) {
+    CompletionException ex =
+        assertThrows(
+            CompletionException.class,
+            () -> new HttpMcpTransport("http:///mcp").listTools(toolsetName, Map.of()).join());
     IllegalArgumentException cause =
         assertInstanceOf(IllegalArgumentException.class, ex.getCause());
     assertTrue(

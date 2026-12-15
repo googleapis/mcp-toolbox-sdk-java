@@ -192,7 +192,9 @@ class RedirectHandlingTest {
               return null;
             }
           };
-      SSLContext sslContext = SSLContext.getDefault();
+      SSLContext sslContext = SSLContext.getInstance("TLS");
+      sslContext.init(null, null, null);
+      assertNotSame(SSLContext.getDefault(), sslContext);
       SSLParameters sslParameters = new SSLParameters();
       sslParameters.setProtocols(new String[] {"TLSv1.3"});
 
