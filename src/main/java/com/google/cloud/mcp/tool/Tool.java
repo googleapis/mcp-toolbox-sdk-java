@@ -19,12 +19,15 @@ package com.google.cloud.mcp.tool;
 import com.google.cloud.mcp.McpToolboxClient;
 import com.google.cloud.mcp.auth.AuthResolver;
 import com.google.cloud.mcp.auth.AuthTokenGetter;
+import com.google.cloud.mcp.exception.McpException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
@@ -241,14 +244,21 @@ public class Tool {
    * Executes the tool with the provided arguments, applying any bound parameters and resolving
    * authentication tokens.
    *
-   * <p>If any authentication requirement declared on the tool definition has no resolved token, the
-   * returned future fails with {@link com.google.cloud.mcp.exception.McpException} before any
-   * request is sent.
+   * <p>If the tool declares an authentication requirement for which no token getter is registered,
+   * the returned future fails with {@link McpException} before any request is sent.
    *
    * @param args The arguments for the tool invocation.
    * @return A CompletableFuture containing the result of the tool execution.
    */
   public CompletableFuture<ToolResult> execute(final Map<String, Object> args) {
+    Set<String> missing = missingAuthServices();
+    if (!missing.isEmpty()) {
+      return CompletableFuture.failedFuture(
+          new McpException(
+              "One or more of the following authn services are required to invoke this tool: "
+                  + String.join(",", missing)));
+    }
+
     CompletableFuture<Map<String, Object>> argsFuture =
         CompletableFuture.completedFuture(new HashMap<>(args));
 
@@ -279,7 +289,6 @@ public class Tool {
                   .thenCompose(
                       resolvedAuth -> {
                         try {
-                          resolvedAuth.checkRequirements(definition);
                           // Apply credential parameter bindings and extra
                           // headers
                           resolvedAuth.applyTo(finalArgs, extraHeaders, definition);
@@ -298,6 +307,31 @@ public class Tool {
     }
 
     return resultFuture;
+  }
+
+  private Set<String> missingAuthServices() {
+    Set<String> missing = new TreeSet<>();
+    collectMissing(definition.authRequired(), missing);
+    if (definition.parameters() != null) {
+      for (ToolDefinition.Parameter param : definition.parameters()) {
+        collectMissing(param.authSources(), missing);
+      }
+    }
+    return missing;
+  }
+
+  private void collectMissing(final List<String> services, final Set<String> missing) {
+    if (services == null || services.isEmpty()) {
+      return;
+    }
+    for (String service : services) {
+      if (authGetters.containsKey(service)) {
+        return;
+      }
+    }
+    for (String service : services) {
+      missing.add(String.valueOf(service));
+    }
   }
 
   /**

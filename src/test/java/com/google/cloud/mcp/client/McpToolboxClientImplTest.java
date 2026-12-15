@@ -815,6 +815,8 @@ class McpToolboxClientImplTest {
         org.junit.jupiter.api.Assertions.assertThrows(
             java.util.concurrent.ExecutionException.class, future::get);
     assertTrue(ex.getCause() instanceof IllegalArgumentException);
+    verify(mockHttpClient, org.mockito.Mockito.never())
+        .sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
   }
 
   @Test

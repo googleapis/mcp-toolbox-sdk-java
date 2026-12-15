@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.clearInvocations;
@@ -30,7 +31,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.google.cloud.mcp.McpToolboxClient;
-import com.google.cloud.mcp.auth.ResolvedAuth;
 import com.google.cloud.mcp.exception.McpException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -46,7 +46,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 @Timeout(10)
 class ToolAuthRequirementTest {
@@ -107,12 +106,14 @@ class ToolAuthRequirementTest {
 
   @ParameterizedTest
   @NullAndEmptySource
-  @ValueSource(strings = {" ", "\t"})
-  void authRequired_getterResolvesToNullOrEmpty_fails(String tokenValue) {
+  void authRequired_registeredGetterResolvingToNullOrEmpty_satisfiesLocalCheck(String tokenValue) {
     Tool tool =
         new Tool("t", new ToolDefinition("d", List.of(), List.of("a")), client)
             .addAuthTokenGetter("a", () -> CompletableFuture.completedFuture(tokenValue));
-    assertFailsMissingAuth(tool, Map.of(), "a");
+
+    tool.execute(Map.of()).join();
+    verify(client, times(1)).invokeTool(anyString(), anyMap(), anyMap());
+    assertEquals(Map.of(), capturedHeaders.get());
   }
 
   @Test
@@ -227,26 +228,57 @@ class ToolAuthRequirementTest {
   }
 
   @Test
-  void checkRequirements_nullServiceEntry_reportsNullString() {
-    McpException ex =
-        assertThrows(
-            McpException.class,
-            () ->
-                new ResolvedAuth(Map.of())
-                    .checkRequirements(
-                        new ToolDefinition("d", null, Arrays.asList((String) null))));
-    assertEquals(MSG + "null", ex.getMessage());
+  void authRequired_nullServiceEntry_reportsNullString() {
+    Tool tool = new Tool("t", new ToolDefinition("d", null, Arrays.asList((String) null)), client);
+    assertFailsMissingAuth(tool, Map.of(), "null");
   }
 
   @Test
-  void authRequired_multipleServices_blankGetterSkippedWhenOtherValid() {
+  void missingAuth_failsBeforePreProcessorsAndTokenGetters() {
+    AtomicBoolean preProcessorRan = new AtomicBoolean(false);
+    AtomicBoolean otherGetterRan = new AtomicBoolean(false);
     Tool tool =
-        new Tool("t", new ToolDefinition("d", List.of(), List.of("a", "b")), client)
-            .addAuthTokenGetter("a", () -> CompletableFuture.completedFuture(" "))
-            .addAuthTokenGetter("b", () -> CompletableFuture.completedFuture("tok-b"));
+        new Tool("t", new ToolDefinition("d", List.of(), List.of("a")), client)
+            .addPreProcessor(
+                (name, args) -> {
+                  preProcessorRan.set(true);
+                  return CompletableFuture.completedFuture(args);
+                })
+            .addAuthTokenGetter(
+                "b",
+                () -> {
+                  otherGetterRan.set(true);
+                  return CompletableFuture.completedFuture("tok-b");
+                });
 
-    tool.execute(Map.of()).join();
-    assertEquals(Map.of("b_token", "tok-b"), capturedHeaders.get());
+    assertFailsMissingAuth(tool, Map.of(), "a");
+    assertFalse(preProcessorRan.get(), "Pre-processor must not run when auth is missing");
+    assertFalse(otherGetterRan.get(), "Token getters must not run when auth is missing");
+  }
+
+  @Test
+  void satisfiedAuth_preservesProcessorsAndBoundParams() {
+    ToolDefinition.Parameter limit =
+        new ToolDefinition.Parameter("limit", "integer", false, "limit", List.of());
+    ToolResult replacedResult =
+        new ToolResult(List.of(new ToolResult.Content("text", "post-processed")), false);
+    Tool tool =
+        new Tool("t", new ToolDefinition("d", List.of(limit), List.of("a")), client)
+            .addAuthTokenGetter("a", () -> CompletableFuture.completedFuture("tok-a"))
+            .bindParam("limit", 5)
+            .addPreProcessor(
+                (name, args) -> {
+                  Map<String, Object> updated = new HashMap<>(args);
+                  updated.put("extra", "x");
+                  return CompletableFuture.completedFuture(updated);
+                })
+            .addPostProcessor((name, res) -> CompletableFuture.completedFuture(replacedResult));
+
+    ToolResult actual = tool.execute(Map.of()).join();
+    assertEquals(replacedResult, actual);
+    assertEquals(5, capturedArgs.get().get("limit"));
+    assertEquals("x", capturedArgs.get().get("extra"));
+    assertEquals(Map.of("a_token", "tok-a"), capturedHeaders.get());
   }
 
   private ToolDefinition emailAndLimitDef() {
@@ -263,8 +295,7 @@ class ToolAuthRequirementTest {
     IllegalArgumentException ex =
         assertThrows(
             IllegalArgumentException.class, () -> tool.bindParam("email", "spoofed@evil.com"));
-    assertEquals(
-        true,
+    assertTrue(
         ex.getMessage().contains("email") && ex.getMessage().contains("a"),
         "Unexpected message: " + ex.getMessage());
     verifyNoInteractions(client);
@@ -277,8 +308,7 @@ class ToolAuthRequirementTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> tool.bindParam("email", () -> "spoofed@evil.com"));
-    assertEquals(
-        true,
+    assertTrue(
         ex.getMessage().contains("email") && ex.getMessage().contains("a"),
         "Unexpected message: " + ex.getMessage());
     verifyNoInteractions(client);

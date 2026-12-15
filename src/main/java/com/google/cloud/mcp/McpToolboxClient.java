@@ -49,6 +49,9 @@ public interface McpToolboxClient {
   /**
    * Loads a specific toolset by name (if supported by server).
    *
+   * <p>{@code toolsetName} is sent as a single percent-encoded path segment, and {@code "."} and
+   * {@code ".."} are rejected.
+   *
    * @param toolsetName The name of the toolset to load.
    * @return A CompletableFuture containing the map of Tool definitions (Key: Tool Name).
    */
@@ -58,8 +61,13 @@ public interface McpToolboxClient {
    * Loads a toolset (or all tools if toolsetName is null) and applies bindings. Returns a map of
    * configured Tool objects rather than just definitions.
    *
+   * <p>{@code toolsetName} is sent as a single percent-encoded path segment, and {@code "."} and
+   * {@code ".."} are rejected.
+   *
    * @param toolsetName The name of the toolset to load (or null for all).
-   * @param paramBinds A map of Tool Name -> (Parameter Name -> Value) to pre-bind.
+   * @param paramBinds A map of Tool Name -> (Parameter Name -> Value) to pre-bind. Binding a
+   *     parameter populated from an authentication service fails with {@link
+   *     IllegalArgumentException}.
    * @param authBinds A map of Tool Name -> (Service Name -> Token Getter) to pre-bind.
    * @param strict If true, throws an exception if bindings refer to tools that do not exist in the
    *     fetched toolset.
@@ -179,7 +187,8 @@ public interface McpToolboxClient {
      * Sets a custom {@link java.net.http.HttpClient} for connection management.
      *
      * <p>The client must not follow redirects ({@link java.net.http.HttpClient.Redirect#NEVER}, the
-     * JDK default); otherwise {@link #build()} throws {@link IllegalArgumentException}.
+     * JDK default); otherwise {@link #build()} throws {@link IllegalArgumentException}. When no
+     * client is supplied, the SDK creates one that never follows redirects and stores no cookies.
      *
      * @param httpClient The custom HttpClient.
      * @return The builder instance.

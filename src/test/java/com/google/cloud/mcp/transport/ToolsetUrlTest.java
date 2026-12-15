@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.cloud.mcp.McpToolboxClient;
+import com.google.cloud.mcp.ProtocolVersion;
 import com.google.cloud.mcp.testutil.FakeMcpServer;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -45,22 +47,30 @@ class ToolsetUrlTest {
         Arguments.of("my-toolset", "/mcp/my-toolset"),
         Arguments.of("my_toolset.v2", "/mcp/my_toolset.v2"),
         Arguments.of(
-            "../admin/internal?debug=true#frag",
-            "/mcp/..%2Fadmin%2Finternal%3Fdebug%3Dtrue%23frag"),
+            "../admin/internal?debug=true#frag", "/mcp/..%2Fadmin%2Finternal%3Fdebug=true%23frag"),
         Arguments.of("a/b", "/mcp/a%2Fb"),
         Arguments.of("a\\b", "/mcp/a%5Cb"),
         Arguments.of("a b", "/mcp/a%20b"),
-        Arguments.of("a+b", "/mcp/a%2Bb"),
+        Arguments.of("a+b", "/mcp/a+b"),
         Arguments.of("100%", "/mcp/100%25"),
         Arguments.of("%2e%2e", "/mcp/%252e%252e"),
         Arguments.of("a\nb", "/mcp/a%0Ab"),
-        Arguments.of("x\r\nX-Injected: 1", "/mcp/x%0D%0AX-Injected%3A%201"),
+        Arguments.of("x\r\nX-Injected: 1", "/mcp/x%0D%0AX-Injected:%201"),
         Arguments.of("tööl", "/mcp/t%C3%B6%C3%B6l"),
         Arguments.of("...", "/mcp/..."),
         Arguments.of(".hidden", "/mcp/.hidden"),
-        Arguments.of("a;b=c", "/mcp/a%3Bb%3Dc"),
+        Arguments.of("a;b=c", "/mcp/a;b=c"),
         Arguments.of("//evil.example/x", "/mcp/%2F%2Fevil.example%2Fx"),
-        Arguments.of(" ", "/mcp/%20"));
+        Arguments.of(" ", "/mcp/%20"),
+        Arguments.of("~tilde", "/mcp/~tilde"),
+        Arguments.of("a+b:c@d=e;f,g$h&i!j'k(l)m*n", "/mcp/a+b:c@d=e;f,g$h&i!j'k(l)m*n"),
+        Arguments.of(".\t.", "/mcp/.%09."),
+        Arguments.of("\t..", "/mcp/%09.."),
+        Arguments.of("..\n", "/mcp/..%0A"),
+        Arguments.of(".. ", "/mcp/..%20"),
+        Arguments.of("..\u0000\u001f\u007f", "/mcp/..%00%1F%7F"),
+        Arguments.of("..\\admin", "/mcp/..%5Cadmin"),
+        Arguments.of("a b?c=d#e", "/mcp/a%20b%3Fc=d%23e"));
   }
 
   @ParameterizedTest
@@ -183,9 +193,9 @@ class ToolsetUrlTest {
       List<FakeMcpServer.Recorded> listReqs = server.requests("tools/list");
       assertEquals(2, listReqs.size());
       assertEquals(
-          "/mcp/..%2Fadmin%2Finternal%3Fdebug%3Dtrue%23frag", listReqs.get(0).requestTarget());
+          "/mcp/..%2Fadmin%2Finternal%3Fdebug=true%23frag", listReqs.get(0).requestTarget());
       assertEquals(
-          "/mcp/..%2Fadmin%2Finternal%3Fdebug%3Dtrue%23frag", listReqs.get(1).requestTarget());
+          "/mcp/..%2Fadmin%2Finternal%3Fdebug=true%23frag", listReqs.get(1).requestTarget());
     }
   }
 
@@ -235,6 +245,88 @@ class ToolsetUrlTest {
 
       assertEquals("/mcp" + query, server.requests("initialize").get(0).requestTarget());
       assertEquals("/mcp/ts" + query, server.requests("tools/list").get(0).requestTarget());
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"\"", "<", "{"})
+  void illegalUriCharactersOutsideEncodeSet_areRejectedBeforeAnyRequest(String badName)
+      throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      HttpMcpTransport transport = new HttpMcpTransport(server.baseUrl() + "/mcp");
+      CompletionException ex =
+          assertThrows(
+              CompletionException.class, () -> transport.listTools(badName, Map.of()).join());
+      assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+      assertTrue(server.requests().isEmpty(), "No network request must be sent");
+    }
+  }
+
+  @Test
+  void baseUrlWithPercentEncodedPathSegment_isPreserved() throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      HttpMcpTransport transport = new HttpMcpTransport(server.baseUrl() + "/my%20mcp");
+      transport.listTools("x", Map.of()).join();
+
+      List<FakeMcpServer.Recorded> listReqs = server.requests("tools/list");
+      assertEquals(1, listReqs.size());
+      assertEquals("/my%20mcp/x", listReqs.get(0).requestTarget());
+    }
+  }
+
+  @Test
+  void baseUrlWithEmptyAuthority_isRejected() {
+    CompletionException ex =
+        assertThrows(
+            CompletionException.class,
+            () -> new HttpMcpTransport("http:///mcp").listTools("x", Map.of()).join());
+    IllegalArgumentException cause =
+        assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+    assertTrue(
+        cause.getMessage().contains("Base URL must include a host"),
+        "Expected 'Base URL must include a host', got: " + cause.getMessage());
+  }
+
+  @Test
+  void toolsCall_keepsBaseTarget() throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      McpToolboxClient client =
+          McpToolboxClient.builder().baseUrl(server.baseUrl() + "/mcp/?k=v").build();
+      client.invokeTool("t", Map.of()).join();
+
+      List<FakeMcpServer.Recorded> calls = server.requests("tools/call");
+      assertEquals(1, calls.size());
+      assertEquals("/mcp/?k=v", calls.get(0).requestTarget());
+    }
+
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      McpToolboxClient client =
+          McpToolboxClient.builder()
+              .baseUrl(server.baseUrl() + "/mcp?next=https://app.example/")
+              .build();
+      client.invokeTool("t", Map.of()).join();
+
+      List<FakeMcpServer.Recorded> calls = server.requests("tools/call");
+      assertEquals(1, calls.size());
+      assertEquals("/mcp?next=https://app.example/", calls.get(0).requestTarget());
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(ProtocolVersion.class)
+  void namedToolset_targetsToolsetSegmentAcrossProtocolVersions(ProtocolVersion version)
+      throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      McpToolboxClient client =
+          McpToolboxClient.builder()
+              .baseUrl(server.baseUrl() + "/mcp")
+              .protocolVersion(version)
+              .build();
+      client.loadToolset("retail-tools").join();
+
+      List<FakeMcpServer.Recorded> listReqs = server.requests("tools/list");
+      assertEquals(1, listReqs.size());
+      assertEquals("/mcp/retail-tools", listReqs.get(0).requestTarget());
     }
   }
 }

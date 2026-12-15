@@ -23,11 +23,9 @@ import com.google.cloud.mcp.auth.CredentialsProvider;
 import com.google.cloud.mcp.exception.McpException;
 import com.google.cloud.mcp.tool.ToolDefinition;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -203,7 +201,7 @@ public abstract class BaseMcpTransport implements Transport {
    * @param response The HTTP response to check.
    * @throws McpException if the response has a 3xx status code.
    */
-  protected static void rejectRedirect(final HttpResponse<?> response) {
+  static void rejectRedirect(final HttpResponse<?> response) {
     int status = response.statusCode();
     if (status >= 300 && status < 400) {
       String location =
@@ -225,10 +223,10 @@ public abstract class BaseMcpTransport implements Transport {
    * @param response The HTTP response returned for the initialized notification.
    * @throws McpException if the response is a redirect or has a non-2xx status code.
    */
-  protected static void checkInitializedNotification(final HttpResponse<String> response) {
+  static void checkInitializedNotification(final HttpResponse<String> response) {
     rejectRedirect(response);
     int status = response.statusCode();
-    if (status < 200 || status >= 300) {
+    if (status / 100 != 2) {
       throw new McpException("Initialized notification failed: " + status + " " + response.body());
     }
   }
@@ -254,10 +252,25 @@ public abstract class BaseMcpTransport implements Transport {
     if (path.endsWith("/")) {
       path = path.substring(0, path.length() - 1);
     }
-    String segment = URLEncoder.encode(toolsetName, StandardCharsets.UTF_8).replace("+", "%20");
+    String segment = encodeToolsetName(toolsetName);
     String query = base.getRawQuery() != null ? "?" + base.getRawQuery() : "";
     return URI.create(
         base.getScheme() + "://" + base.getRawAuthority() + path + "/" + segment + query);
+  }
+
+  private static String encodeToolsetName(final String name) {
+    StringBuilder out = new StringBuilder(name.length());
+    for (int i = 0; i < name.length(); i++) {
+      char c = name.charAt(i);
+      if (c <= 0x20 || c == 0x7F || c == '%' || c == '/' || c == '\\' || c == '?' || c == '#') {
+        out.append('%')
+            .append(Character.toUpperCase(Character.forDigit(c >> 4, 16)))
+            .append(Character.toUpperCase(Character.forDigit(c & 0xF, 16)));
+      } else {
+        out.append(c);
+      }
+    }
+    return out.toString();
   }
 
   @Override

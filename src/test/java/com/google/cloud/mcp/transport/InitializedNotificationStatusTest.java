@@ -52,7 +52,7 @@ class InitializedNotificationStatusTest {
   private static Stream<Arguments> succeedingStatuses() {
     List<Arguments> args = new ArrayList<>();
     for (ProtocolVersion version : ProtocolVersion.values()) {
-      for (int status : List.of(200, 202, 204)) {
+      for (int status : List.of(200, 201, 202, 204, 299)) {
         args.add(Arguments.of(version, status));
       }
     }

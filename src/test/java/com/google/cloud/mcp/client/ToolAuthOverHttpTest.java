@@ -319,8 +319,7 @@ class ToolAuthOverHttpTest {
                           null,
                           false)
                       .join());
-      org.junit.jupiter.api.Assertions.assertInstanceOf(
-          IllegalArgumentException.class, ex.getCause());
+      assertInstanceOf(IllegalArgumentException.class, ex.getCause());
       assertTrue(server.requests("tools/call").isEmpty());
     }
   }
@@ -346,8 +345,7 @@ class ToolAuthOverHttpTest {
                                   () -> CompletableFuture.completedFuture("my-auth-secret"))),
                           false)
                       .join());
-      org.junit.jupiter.api.Assertions.assertInstanceOf(
-          IllegalArgumentException.class, ex.getCause());
+      assertInstanceOf(IllegalArgumentException.class, ex.getCause());
       assertTrue(server.requests("tools/call").isEmpty());
     }
   }
@@ -379,6 +377,30 @@ class ToolAuthOverHttpTest {
       assertEquals(MISSING_AUTH_PREFIX + "third_party_svc", cause.getMessage());
       assertTrue(
           server.requests().isEmpty(), "No network request (including handshake) should be sent");
+    }
+  }
+
+  @Test
+  void registeredGetterWithEmptyToken_stillDispatchesWithoutTokenHeader() throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      server.tools(TOOLS_JSON);
+      McpToolboxClient client =
+          McpToolboxClient.builder()
+              .baseUrl(server.baseUrl())
+              .credentialsProvider(() -> CompletableFuture.completedFuture("Bearer client-oidc"))
+              .build();
+
+      client
+          .loadTool(
+              "secure-tool", Map.of("third_party_svc", () -> CompletableFuture.completedFuture("")))
+          .join()
+          .execute(Map.of("q", "x"))
+          .join();
+
+      List<FakeMcpServer.Recorded> calls = server.requests("tools/call");
+      assertEquals(1, calls.size());
+      assertFalse(calls.get(0).headers().containsKey("third_party_svc_token"));
+      assertEquals("Bearer client-oidc", calls.get(0).headers().get("authorization"));
     }
   }
 }

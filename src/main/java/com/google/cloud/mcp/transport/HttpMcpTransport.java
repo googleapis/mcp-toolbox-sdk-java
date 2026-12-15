@@ -66,7 +66,7 @@ public final class HttpMcpTransport implements Transport {
    * @param baseUrl The base URL of the remote service.
    * @param clientHeaders Default HTTP headers to include in every request.
    * @param preferredProtocolVersion Preferred MCP protocol version.
-   * @param httpClient Custom HTTP Client.
+   * @param httpClient Custom HTTP Client; must not follow redirects.
    * @param executor Optional Executor for handling async requests.
    */
   public HttpMcpTransport(
@@ -126,17 +126,36 @@ public final class HttpMcpTransport implements Transport {
     }
   }
 
-  /** Internal constructor for testing purposes. */
+  /**
+   * Internal constructor for testing purposes.
+   *
+   * @param baseUrl The base URL of the remote service.
+   * @param httpClient Custom HTTP Client; must not follow redirects.
+   */
   public HttpMcpTransport(final String baseUrl, final HttpClient httpClient) {
     this(baseUrl, Map.of(), null, null, httpClient, null);
   }
 
-  /** Internal constructor for testing purposes. */
+  /**
+   * Internal constructor for testing purposes.
+   *
+   * @param baseUrl The base URL of the remote service.
+   * @param clientHeaders Default HTTP headers to include in every request.
+   * @param httpClient Custom HTTP Client; must not follow redirects.
+   */
   public HttpMcpTransport(
       final String baseUrl, final Map<String, String> clientHeaders, final HttpClient httpClient) {
     this(baseUrl, clientHeaders, null, null, httpClient, null);
   }
 
+  /**
+   * Internal constructor for testing purposes.
+   *
+   * @param baseUrl The base URL of the remote service.
+   * @param clientHeaders Default HTTP headers to include in every request.
+   * @param credentialsProvider Provider for retrieving authorization credentials.
+   * @param httpClient Custom HTTP Client; must not follow redirects.
+   */
   HttpMcpTransport(
       final String baseUrl,
       final Map<String, String> clientHeaders,

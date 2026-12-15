@@ -41,6 +41,7 @@ Databases or APIs) managed by Toolbox into your Agentic applications. It is a fr
   - [Why Bind Parameters?](#why-bind-parameters)
   - [Option A: Static Binding](#option-a-static-binding)
   - [Option B: Dynamic Binding](#option-b-dynamic-binding)
+- [Security Defaults](#security-defaults)
 - [Error Handling](#error-handling)
 - [Contributing](#contributing)
 - [License](#license)
@@ -317,7 +318,7 @@ You must provide the SDK with an `AuthTokenGetter` (a function that returns a `C
 **Important:** The **Service Name** (or Auth Source) used when adding the getter (e.g., `"salesforce_auth"`) must exactly match the name of the corresponding auth source defined in the tool's configuration.
 
 ```java
-import com.google.cloud.mcp.AuthTokenGetter;
+import com.google.cloud.mcp.auth.AuthTokenGetter;
 
 // Define your token retrieval logic
 AuthTokenGetter salesforceTokenGetter = () -> {
@@ -325,12 +326,14 @@ AuthTokenGetter salesforceTokenGetter = () -> {
 };
 //example tool: search-salesforce and related sample params
 client.loadTool("search-salesforce").thenCompose(tool -> {
-    // Register the getter. It will be called every time 'execute' is run.
-    tool.addAuthTokenGetter("salesforce_auth", salesforceTokenGetter);
-    
-    return tool.execute(Map.of("query", "recent leads"));
+    // addAuthTokenGetter returns a new Tool instance; call execute on the returned instance.
+    return tool.addAuthTokenGetter("salesforce_auth", salesforceTokenGetter)
+        .execute(Map.of("query", "recent leads"));
 });
 ```
+
+> [!NOTE]
+> Tool tokens are sent to the Toolbox service in a `<service_name>_token` header. They are never written to the `Authorization` header, which is reserved for client-to-server authentication. If a tool requires authentication and no token getter is registered for at least one of the services it accepts, `execute` fails with `McpException` before any request is sent.
 
 **Tip:** Your token retriever function is invoked every time an authenticated parameter requires a token for a tool call. Consider implementing caching logic within this function to avoid redundant token fetching or generation, especially for tokens with longer validity periods or if the retrieval process is resource-intensive.
 
@@ -340,7 +343,7 @@ Here is a complete example of how to configure and invoke an authenticated tool.
 
 ```java
 import com.google.cloud.mcp.McpToolboxClient;
-import com.google.cloud.mcp.AuthTokenGetter;
+import com.google.cloud.mcp.auth.AuthTokenGetter;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
@@ -360,10 +363,10 @@ public class AuthExample {
         // 3. Load tool, attach auth, and execute
         client.loadTool("my-tool")
             .thenCompose(tool -> {
-                // "my_auth" must match the name in the tool's authSources config
-                tool.addAuthTokenGetter("my_auth", tokenGetter);
-                
-                return tool.execute(Map.of("input", "some input"));
+                // "my_auth" must match the name in the tool's authSources config.
+                // addAuthTokenGetter returns a new Tool instance.
+                return tool.addAuthTokenGetter("my_auth", tokenGetter)
+                    .execute(Map.of("input", "some input"));
             })
             .thenAccept(result -> {
                 // Pick the first item from the response.
@@ -421,6 +424,16 @@ client.loadTool("check-order-status").thenCompose(tool -> {
 > [!IMPORTANT]
 >
 > You don't need to modify tool configurations to bind parameter values.
+
+> [!NOTE]
+> Parameters that the Toolbox service fills from an authentication service (authenticated parameters) cannot be bound; `bindParam` throws `IllegalArgumentException` for them.
+
+## Security Defaults
+
+* Redirects are never followed. A 3xx response to any request fails with `McpException`. A custom `HttpClient` passed to the builder must use `HttpClient.Redirect.NEVER` (the JDK default); otherwise `build()` throws `IllegalArgumentException`.
+* The default `HttpClient` does not store cookies. Supply a custom `HttpClient` with a `CookieHandler` if you need them.
+* A toolset name is sent as a single URL path segment: `/`, `\`, `?`, `#`, `%`, spaces and control characters are percent-encoded, and the names `.` and `..` are rejected.
+* Initialization fails if the server answers `notifications/initialized` with a non-2xx status.
 
 ## Error Handling
 
