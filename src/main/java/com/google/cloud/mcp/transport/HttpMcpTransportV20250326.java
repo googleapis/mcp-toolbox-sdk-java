@@ -73,6 +73,7 @@ public final class HttpMcpTransportV20250326 extends BaseMcpTransport {
           .sendAsync(req.build(), HttpResponse.BodyHandlers.ofString())
           .thenCompose(
               res -> {
+                rejectRedirect(res);
                 if (res.statusCode() != 200) {
                   return CompletableFuture.failedFuture(
                       new McpException("Init failed: " + res.statusCode() + " " + res.body()));
@@ -123,7 +124,7 @@ public final class HttpMcpTransportV20250326 extends BaseMcpTransport {
 
                   return httpClient
                       .sendAsync(nReq.build(), HttpResponse.BodyHandlers.ofString())
-                      .thenAccept(nRes -> {});
+                      .thenAccept(BaseMcpTransport::checkInitializedNotification);
                 } catch (Exception e) {
                   return CompletableFuture.failedFuture(e);
                 }
