@@ -332,6 +332,9 @@ client.loadTool("search-salesforce").thenCompose(tool -> {
 });
 ```
 
+> [!NOTE]
+> Tool tokens are sent to the Toolbox service in a `<service_name>_token` header. They are never written to the `Authorization` header, which is reserved for client-to-server authentication. If a tool requires authentication and no token getter is registered for at least one of the services it accepts, `execute` fails with `McpException` before any request is sent. A token getter's result is sent as returned, including an empty string; if it resolves to `null`, no token header is sent.
+
 **Tip:** Your token retriever function is invoked every time an authenticated parameter requires a token for a tool call. Consider implementing caching logic within this function to avoid redundant token fetching or generation, especially for tokens with longer validity periods or if the retrieval process is resource-intensive.
 
 ### Complete Authentication Example
@@ -422,6 +425,9 @@ client.loadTool("check-order-status").thenCompose(tool -> {
 > [!IMPORTANT]
 >
 > You don't need to modify tool configurations to bind parameter values.
+
+> [!NOTE]
+> Parameters that the Toolbox service fills from an authentication service (authenticated parameters) cannot be bound; `bindParam` throws `IllegalArgumentException` for them.
 
 ## Security Defaults
 

@@ -19,12 +19,15 @@ package com.google.cloud.mcp.tool;
 import com.google.cloud.mcp.McpToolboxClient;
 import com.google.cloud.mcp.auth.AuthResolver;
 import com.google.cloud.mcp.auth.AuthTokenGetter;
+import com.google.cloud.mcp.exception.McpException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
@@ -103,8 +106,10 @@ public class Tool {
    * @param key The parameter name.
    * @param value The value to bind.
    * @return A new tool instance with the parameter bound and pruned from definition.
+   * @throws IllegalArgumentException if the parameter is populated from an authentication service.
    */
   public Tool bindParam(final String key, final Object value) {
+    requireBindable(key);
     Map<String, Object> newBound = new HashMap<>(this.boundParameters);
     newBound.put(key, value);
     ToolDefinition newDef = pruneParameter(this.definition, key);
@@ -124,8 +129,10 @@ public class Tool {
    * @param key The parameter name.
    * @param valueSupplier The supplier that provides the value at execution time.
    * @return A new tool instance with the parameter bound and pruned from definition.
+   * @throws IllegalArgumentException if the parameter is populated from an authentication service.
    */
   public Tool bindParam(final String key, final Supplier<Object> valueSupplier) {
+    requireBindable(key);
     Map<String, Object> newBound = new HashMap<>(this.boundParameters);
     newBound.put(key, valueSupplier);
     ToolDefinition newDef = pruneParameter(this.definition, key);
@@ -142,6 +149,9 @@ public class Tool {
   /**
    * Registers an authentication token getter for a specific service.
    *
+   * <p>The token returned by the getter is sent as returned in the {@code <serviceName>_token}
+   * header, including an empty string; a {@code null} token sends no header.
+   *
    * @param serviceName The name of the service.
    * @param getter The token getter.
    * @return A new tool instance with the token getter registered.
@@ -157,6 +167,23 @@ public class Tool {
         newAuth,
         this.preProcessors,
         this.postProcessors);
+  }
+
+  private void requireBindable(final String key) {
+    if (definition.parameters() == null) {
+      return;
+    }
+    for (ToolDefinition.Parameter param : definition.parameters()) {
+      if (param.name().equals(key)
+          && param.authSources() != null
+          && !param.authSources().isEmpty()) {
+        throw new IllegalArgumentException(
+            String.format(
+                "Cannot bind parameter '%s' of tool '%s': its value is provided by authentication"
+                    + " service(s) %s.",
+                key, this.name, param.authSources()));
+      }
+    }
   }
 
   private static ToolDefinition pruneParameter(
@@ -220,10 +247,21 @@ public class Tool {
    * Executes the tool with the provided arguments, applying any bound parameters and resolving
    * authentication tokens.
    *
+   * <p>If the tool declares an authentication requirement for which no token getter is registered,
+   * the returned future fails with {@link McpException} before any request is sent.
+   *
    * @param args The arguments for the tool invocation.
    * @return A CompletableFuture containing the result of the tool execution.
    */
   public CompletableFuture<ToolResult> execute(final Map<String, Object> args) {
+    Set<String> missing = missingAuthServices();
+    if (!missing.isEmpty()) {
+      return CompletableFuture.failedFuture(
+          new McpException(
+              "One or more of the following authn services are required to invoke this tool: "
+                  + String.join(",", missing)));
+    }
+
     CompletableFuture<Map<String, Object>> argsFuture =
         CompletableFuture.completedFuture(new HashMap<>(args));
 
@@ -272,6 +310,31 @@ public class Tool {
     }
 
     return resultFuture;
+  }
+
+  private Set<String> missingAuthServices() {
+    Set<String> missing = new TreeSet<>();
+    collectMissing(definition.authRequired(), missing);
+    if (definition.parameters() != null) {
+      for (ToolDefinition.Parameter param : definition.parameters()) {
+        collectMissing(param.authSources(), missing);
+      }
+    }
+    return missing;
+  }
+
+  private void collectMissing(final List<String> services, final Set<String> missing) {
+    if (services == null || services.isEmpty()) {
+      return;
+    }
+    for (String service : services) {
+      if (authGetters.containsKey(service)) {
+        return;
+      }
+    }
+    for (String service : services) {
+      missing.add(String.valueOf(service));
+    }
   }
 
   /**

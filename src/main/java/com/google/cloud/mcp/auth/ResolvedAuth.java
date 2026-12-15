@@ -43,6 +43,9 @@ public final class ResolvedAuth {
   /**
    * Applies the resolved credentials to the outgoing request parameters and headers.
    *
+   * <p>Each token is written only to the {@code <service>_token} header and {@code Authorization}
+   * is never modified. An empty token is sent as an empty value.
+   *
    * @param finalArgs The map of arguments for the tool execution.
    * @param extraHeaders The map of extra headers for the tool execution.
    * @param definition The tool definition to inspect for parameter auth mappings.
@@ -53,9 +56,6 @@ public final class ResolvedAuth {
     for (Map.Entry<String, String> entry : tokens.entrySet()) {
       String serviceName = entry.getKey();
       String token = entry.getValue();
-      if (token == null || token.isEmpty()) {
-        continue;
-      }
 
       // A. Parameter mapping
       String paramName = findParameterForService(definition, serviceName);
@@ -64,10 +64,6 @@ public final class ResolvedAuth {
       }
 
       // B. Header mapping
-      // Normalize to prevent double-prefixing if the provider already prefixed the token
-      String authorizationHeaderValue =
-          token.regionMatches(true, 0, "Bearer ", 0, 7) ? token : "Bearer " + token;
-      extraHeaders.put("Authorization", authorizationHeaderValue);
       extraHeaders.put(serviceName + "_token", token);
     }
   }
