@@ -69,6 +69,7 @@ class McpToolboxClientImplTest {
   @SuppressWarnings("unchecked")
   void setUp() throws Exception {
     mockHttpClient = mock(HttpClient.class);
+    when(mockHttpClient.followRedirects()).thenReturn(HttpClient.Redirect.NEVER);
     HttpMcpTransport transport = new HttpMcpTransport("http://localhost:8080", mockHttpClient);
     CredentialsProvider provider = () -> CompletableFuture.completedFuture("Bearer test-api-key");
     client = new McpToolboxClientImpl(transport, java.util.Collections.emptyMap(), provider);
@@ -809,7 +810,7 @@ class McpToolboxClientImplTest {
     initFutureField.set(delegate, CompletableFuture.completedFuture(null));
 
     CompletableFuture<TransportManifest> future =
-        transport.listTools("invalid path with spaces \\", java.util.Collections.emptyMap());
+        transport.listTools("..", java.util.Collections.emptyMap());
     java.util.concurrent.ExecutionException ex =
         org.junit.jupiter.api.Assertions.assertThrows(
             java.util.concurrent.ExecutionException.class, future::get);

@@ -103,8 +103,10 @@ public class Tool {
    * @param key The parameter name.
    * @param value The value to bind.
    * @return A new tool instance with the parameter bound and pruned from definition.
+   * @throws IllegalArgumentException if the parameter is populated from an authentication service.
    */
   public Tool bindParam(final String key, final Object value) {
+    requireBindable(key);
     Map<String, Object> newBound = new HashMap<>(this.boundParameters);
     newBound.put(key, value);
     ToolDefinition newDef = pruneParameter(this.definition, key);
@@ -124,8 +126,10 @@ public class Tool {
    * @param key The parameter name.
    * @param valueSupplier The supplier that provides the value at execution time.
    * @return A new tool instance with the parameter bound and pruned from definition.
+   * @throws IllegalArgumentException if the parameter is populated from an authentication service.
    */
   public Tool bindParam(final String key, final Supplier<Object> valueSupplier) {
+    requireBindable(key);
     Map<String, Object> newBound = new HashMap<>(this.boundParameters);
     newBound.put(key, valueSupplier);
     ToolDefinition newDef = pruneParameter(this.definition, key);
@@ -157,6 +161,23 @@ public class Tool {
         newAuth,
         this.preProcessors,
         this.postProcessors);
+  }
+
+  private void requireBindable(final String key) {
+    if (definition.parameters() == null) {
+      return;
+    }
+    for (ToolDefinition.Parameter param : definition.parameters()) {
+      if (param.name().equals(key)
+          && param.authSources() != null
+          && !param.authSources().isEmpty()) {
+        throw new IllegalArgumentException(
+            String.format(
+                "Cannot bind parameter '%s' of tool '%s': its value is provided by authentication"
+                    + " service(s) %s.",
+                key, this.name, param.authSources()));
+      }
+    }
   }
 
   private static ToolDefinition pruneParameter(
@@ -220,6 +241,10 @@ public class Tool {
    * Executes the tool with the provided arguments, applying any bound parameters and resolving
    * authentication tokens.
    *
+   * <p>If any authentication requirement declared on the tool definition has no resolved token, the
+   * returned future fails with {@link com.google.cloud.mcp.exception.McpException} before any
+   * request is sent.
+   *
    * @param args The arguments for the tool invocation.
    * @return A CompletableFuture containing the result of the tool execution.
    */
@@ -254,6 +279,7 @@ public class Tool {
                   .thenCompose(
                       resolvedAuth -> {
                         try {
+                          resolvedAuth.checkRequirements(definition);
                           // Apply credential parameter bindings and extra
                           // headers
                           resolvedAuth.applyTo(finalArgs, extraHeaders, definition);

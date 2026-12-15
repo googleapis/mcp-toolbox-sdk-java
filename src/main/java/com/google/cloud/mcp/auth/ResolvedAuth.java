@@ -16,8 +16,12 @@
 
 package com.google.cloud.mcp.auth;
 
+import com.google.cloud.mcp.exception.McpException;
 import com.google.cloud.mcp.tool.ToolDefinition;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 /** Represents a resolved set of authentication credentials for a tool execution. */
 public final class ResolvedAuth {
@@ -41,6 +45,48 @@ public final class ResolvedAuth {
   }
 
   /**
+   * Verifies that all authentication requirements declared on the tool definition are satisfied by
+   * the resolved tokens.
+   *
+   * <p>For each non-empty service list (either {@code definition.authRequired()} or any parameter's
+   * {@code authSources()}), at least one listed service must have a non-blank resolved token. If
+   * any requirement is unmet, all services from every unsatisfied list are collected and reported
+   * in sorted order.
+   *
+   * @param definition The tool definition declaring authentication requirements.
+   * @throws McpException if one or more required authentication services are missing.
+   */
+  public void checkRequirements(ToolDefinition definition) {
+    Set<String> missing = new TreeSet<>();
+    collectMissing(definition.authRequired(), missing);
+    if (definition.parameters() != null) {
+      for (ToolDefinition.Parameter param : definition.parameters()) {
+        collectMissing(param.authSources(), missing);
+      }
+    }
+    if (!missing.isEmpty()) {
+      throw new McpException(
+          "One or more of the following authn services are required to invoke this tool: "
+              + String.join(",", missing));
+    }
+  }
+
+  private void collectMissing(List<String> services, Set<String> missing) {
+    if (services == null || services.isEmpty()) {
+      return;
+    }
+    for (String service : services) {
+      String token = service == null ? null : tokens.get(service);
+      if (token != null && !token.isBlank()) {
+        return;
+      }
+    }
+    for (String service : services) {
+      missing.add(String.valueOf(service));
+    }
+  }
+
+  /**
    * Applies the resolved credentials to the outgoing request parameters and headers.
    *
    * @param finalArgs The map of arguments for the tool execution.
@@ -53,7 +99,7 @@ public final class ResolvedAuth {
     for (Map.Entry<String, String> entry : tokens.entrySet()) {
       String serviceName = entry.getKey();
       String token = entry.getValue();
-      if (token == null || token.isEmpty()) {
+      if (token == null || token.isBlank()) {
         continue;
       }
 
@@ -64,10 +110,6 @@ public final class ResolvedAuth {
       }
 
       // B. Header mapping
-      // Normalize to prevent double-prefixing if the provider already prefixed the token
-      String authorizationHeaderValue =
-          token.regionMatches(true, 0, "Bearer ", 0, 7) ? token : "Bearer " + token;
-      extraHeaders.put("Authorization", authorizationHeaderValue);
       extraHeaders.put(serviceName + "_token", token);
     }
   }

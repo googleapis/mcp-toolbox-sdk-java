@@ -85,7 +85,7 @@ public final class HttpMcpTransport implements Transport {
    * @param clientHeaders Default HTTP headers to include in every request.
    * @param credentialsProvider Provider for retrieving authorization credentials.
    * @param preferredProtocolVersion Preferred MCP protocol version.
-   * @param httpClient Custom HTTP Client.
+   * @param httpClient Custom HTTP Client; must not follow redirects.
    * @param executor Optional Executor for handling async requests.
    */
   public HttpMcpTransport(

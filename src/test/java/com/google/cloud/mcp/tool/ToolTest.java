@@ -136,7 +136,7 @@ class ToolTest {
   }
 
   @Test
-  void resolvedAuth_appliesTokensWithCorrectBearerNormalization() {
+  void resolvedAuth_appliesTokensOnlyToServiceTokenHeaders() {
     ToolDefinition def = new ToolDefinition("test-tool", List.of(), List.of());
     Map<String, String> tokens =
         Map.of(
@@ -154,13 +154,12 @@ class ToolTest {
     assertEquals("rawToken123", extraHeaders.get("svc-raw_token"));
     assertEquals("Bearer alreadyPrefixed456", extraHeaders.get("svc-prefixed_token"));
     assertEquals("bearer alreadyPrefixed789", extraHeaders.get("svc-lowercase-prefixed_token"));
-
-    // Verify standard OIDC authorization header matches and doesn't double prefix
-    String authHeader = extraHeaders.get("Authorization");
-    assertTrue(
-        authHeader.equals("Bearer rawToken123")
-            || authHeader.equals("Bearer alreadyPrefixed456")
-            || authHeader.equals("bearer alreadyPrefixed789"));
+    assertEquals(
+        Map.of(
+            "svc-raw_token", "rawToken123",
+            "svc-prefixed_token", "Bearer alreadyPrefixed456",
+            "svc-lowercase-prefixed_token", "bearer alreadyPrefixed789"),
+        extraHeaders);
   }
 
   @Test
@@ -178,8 +177,7 @@ class ToolTest {
     resolvedAuth.applyTo(finalArgs, extraHeaders, def);
 
     // Only the valid token should be mapped
-    assertEquals("Bearer validToken", extraHeaders.get("Authorization"));
-    assertEquals("validToken", extraHeaders.get("svc-valid_token"));
+    assertEquals(Map.of("svc-valid_token", "validToken"), extraHeaders);
     assertTrue(!extraHeaders.containsKey("svc-null_token"));
     assertTrue(!extraHeaders.containsKey("svc-empty_token"));
   }
@@ -233,7 +231,7 @@ class ToolTest {
 
     resolvedAuth.applyTo(finalArgs, extraHeaders, def);
 
-    assertEquals("Bearer token", extraHeaders.get("Authorization"));
+    assertEquals(Map.of("svc_token", "token"), extraHeaders);
     assertTrue(finalArgs.isEmpty());
   }
 
@@ -264,8 +262,7 @@ class ToolTest {
 
     resolvedAuth.applyTo(finalArgs, extraHeaders, def);
 
-    assertEquals("Bearer val3", extraHeaders.get("Authorization"));
-    assertEquals("val3", extraHeaders.get("svc3_token"));
+    assertEquals(Map.of("svc3_token", "val3"), extraHeaders);
     assertTrue(!extraHeaders.containsKey("svc2_token"));
     assertTrue(!extraHeaders.containsKey("null_token"));
   }

@@ -20,11 +20,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.cloud.mcp.ProtocolVersion;
 import com.google.cloud.mcp.auth.CredentialsProvider;
+import com.google.cloud.mcp.exception.McpException;
 import com.google.cloud.mcp.tool.ToolDefinition;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -62,7 +65,10 @@ public abstract class BaseMcpTransport implements Transport {
     if (baseUrl == null || baseUrl.isEmpty()) {
       throw new IllegalArgumentException("Base URL must be provided");
     }
-    this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+    this.baseUrl =
+        (baseUrl.endsWith("/") && baseUrl.indexOf('?') < 0)
+            ? baseUrl.substring(0, baseUrl.length() - 1)
+            : baseUrl;
     this.clientHeaders =
         clientHeaders != null
             ? java.util.Collections.unmodifiableMap(new java.util.HashMap<>(clientHeaders))
@@ -73,11 +79,15 @@ public abstract class BaseMcpTransport implements Transport {
             ? preferredProtocolVersion
             : ProtocolVersion.VERSION_2025_11_25;
     if (httpClient != null) {
+      if (httpClient.followRedirects() != HttpClient.Redirect.NEVER) {
+        throw new IllegalArgumentException(
+            "Custom HttpClient must disable redirects (HttpClient.Redirect.NEVER)");
+      }
       this.httpClient = httpClient;
     } else {
       HttpClient.Builder builder =
           HttpClient.newBuilder()
-              .cookieHandler(new java.net.CookieManager())
+              .followRedirects(HttpClient.Redirect.NEVER)
               .connectTimeout(Duration.ofSeconds(10));
       if (executor != null) {
         builder.executor(executor);
@@ -186,14 +196,79 @@ public abstract class BaseMcpTransport implements Transport {
     }
   }
 
+  /**
+   * Rejects HTTP 3xx redirect responses to prevent unintended credential leakage or redirect
+   * attacks.
+   *
+   * @param response The HTTP response to check.
+   * @throws McpException if the response has a 3xx status code.
+   */
+  protected static void rejectRedirect(final HttpResponse<?> response) {
+    int status = response.statusCode();
+    if (status >= 300 && status < 400) {
+      String location =
+          response.headers().firstValue("Location").map(value -> " to " + value).orElse("");
+      throw new McpException(
+          "Toolbox server responded with HTTP "
+              + status
+              + " redirect"
+              + location
+              + "; automatic redirects are disabled for security. Configure the client with the"
+              + " final server URL.");
+    }
+  }
+
+  /**
+   * Validates the HTTP response to {@code notifications/initialized}, rejecting 3xx redirects and
+   * any non-2xx status code.
+   *
+   * @param response The HTTP response returned for the initialized notification.
+   * @throws McpException if the response is a redirect or has a non-2xx status code.
+   */
+  protected static void checkInitializedNotification(final HttpResponse<String> response) {
+    rejectRedirect(response);
+    int status = response.statusCode();
+    if (status < 200 || status >= 300) {
+      throw new McpException("Initialized notification failed: " + status + " " + response.body());
+    }
+  }
+
   protected abstract CompletableFuture<Void> performInitialization(
       final String authHeader, final Map<String, String> handshakeHeaders);
 
   protected abstract void applyProtocolHeaders(final HttpRequest.Builder builder);
 
+  private URI toolsetUri(final String toolsetName) {
+    if (toolsetName == null || toolsetName.isEmpty()) {
+      return URI.create(baseUrl);
+    }
+    if (".".equals(toolsetName) || "..".equals(toolsetName)) {
+      throw new IllegalArgumentException(
+          "Invalid toolset name '" + toolsetName + "'. Toolset names must not be '.' or '..'.");
+    }
+    URI base = URI.create(baseUrl);
+    if (base.getRawAuthority() == null) {
+      throw new IllegalArgumentException("Base URL must include a host: " + baseUrl);
+    }
+    String path = base.getRawPath();
+    if (path.endsWith("/")) {
+      path = path.substring(0, path.length() - 1);
+    }
+    String segment = URLEncoder.encode(toolsetName, StandardCharsets.UTF_8).replace("+", "%20");
+    String query = base.getRawQuery() != null ? "?" + base.getRawQuery() : "";
+    return URI.create(
+        base.getScheme() + "://" + base.getRawAuthority() + path + "/" + segment + query);
+  }
+
   @Override
   public final CompletableFuture<TransportManifest> listTools(
       final String toolsetName, final Map<String, String> metadata) {
+    final URI uri;
+    try {
+      uri = toolsetUri(toolsetName);
+    } catch (IllegalArgumentException e) {
+      return CompletableFuture.failedFuture(e);
+    }
     if (this.baseUrl.toLowerCase(java.util.Locale.ROOT).startsWith("http://")
         && !metadata.isEmpty()) {
       logger.warning(HTTP_WARNING);
@@ -202,14 +277,12 @@ public abstract class BaseMcpTransport implements Transport {
         .thenCompose(v -> mergeHeaders(metadata))
         .thenCompose(
             mergedHeaders -> {
-              String path = toolsetName != null && !toolsetName.isEmpty() ? "/" + toolsetName : "";
-              String url = baseUrl + path;
               try {
                 JsonRpc.Request listReq = new JsonRpc.Request("tools/list", Map.of());
                 String body = objectMapper.writeValueAsString(listReq);
                 HttpRequest.Builder req =
                     HttpRequest.newBuilder()
-                        .uri(URI.create(url))
+                        .uri(uri)
                         .POST(HttpRequest.BodyPublishers.ofString(body));
                 mergedHeaders.forEach(req::setHeader);
                 applyProtocolHeaders(req);
@@ -252,7 +325,11 @@ public abstract class BaseMcpTransport implements Transport {
 
                 return httpClient
                     .sendAsync(requestBuilder.build(), HttpResponse.BodyHandlers.ofString())
-                    .thenApply(res -> new TransportResponse(res.statusCode(), res.body()));
+                    .thenApply(
+                        res -> {
+                          rejectRedirect(res);
+                          return new TransportResponse(res.statusCode(), res.body());
+                        });
               } catch (Exception e) {
                 return CompletableFuture.failedFuture(e);
               }
@@ -265,6 +342,7 @@ public abstract class BaseMcpTransport implements Transport {
   }
 
   private TransportManifest handleListToolsResponse(final HttpResponse<String> response) {
+    rejectRedirect(response);
     if (response.statusCode() != 200) {
       throw new RuntimeException(
           "Failed to list tools. Status: " + response.statusCode() + " " + response.body());

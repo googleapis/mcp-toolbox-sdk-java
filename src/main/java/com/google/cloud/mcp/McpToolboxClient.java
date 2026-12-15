@@ -178,6 +178,9 @@ public interface McpToolboxClient {
     /**
      * Sets a custom {@link java.net.http.HttpClient} for connection management.
      *
+     * <p>The client must not follow redirects ({@link java.net.http.HttpClient.Redirect#NEVER}, the
+     * JDK default); otherwise {@link #build()} throws {@link IllegalArgumentException}.
+     *
      * @param httpClient The custom HttpClient.
      * @return The builder instance.
      */
