@@ -66,7 +66,9 @@ public final class HttpMcpTransport implements Transport {
    * @param baseUrl The base URL of the remote service.
    * @param clientHeaders Default HTTP headers to include in every request.
    * @param preferredProtocolVersion Preferred MCP protocol version.
-   * @param httpClient Custom HTTP Client; must not follow redirects.
+   * @param httpClient Custom HTTP Client; redirects are never followed (a client configured to
+   *     follow redirects is replaced by an equivalent non-redirecting client built from its
+   *     settings, while a {@link HttpClient.Redirect#NEVER} client is used as-is).
    * @param executor Optional Executor for handling async requests.
    */
   public HttpMcpTransport(
@@ -85,7 +87,9 @@ public final class HttpMcpTransport implements Transport {
    * @param clientHeaders Default HTTP headers to include in every request.
    * @param credentialsProvider Provider for retrieving authorization credentials.
    * @param preferredProtocolVersion Preferred MCP protocol version.
-   * @param httpClient Custom HTTP Client; must not follow redirects.
+   * @param httpClient Custom HTTP Client; redirects are never followed (a client configured to
+   *     follow redirects is replaced by an equivalent non-redirecting client built from its
+   *     settings, while a {@link HttpClient.Redirect#NEVER} client is used as-is).
    * @param executor Optional Executor for handling async requests.
    */
   public HttpMcpTransport(
@@ -130,7 +134,9 @@ public final class HttpMcpTransport implements Transport {
    * Internal constructor for testing purposes.
    *
    * @param baseUrl The base URL of the remote service.
-   * @param httpClient Custom HTTP Client; must not follow redirects.
+   * @param httpClient Custom HTTP Client; redirects are never followed (a client configured to
+   *     follow redirects is replaced by an equivalent non-redirecting client built from its
+   *     settings, while a {@link HttpClient.Redirect#NEVER} client is used as-is).
    */
   public HttpMcpTransport(final String baseUrl, final HttpClient httpClient) {
     this(baseUrl, Map.of(), null, null, httpClient, null);
@@ -141,7 +147,9 @@ public final class HttpMcpTransport implements Transport {
    *
    * @param baseUrl The base URL of the remote service.
    * @param clientHeaders Default HTTP headers to include in every request.
-   * @param httpClient Custom HTTP Client; must not follow redirects.
+   * @param httpClient Custom HTTP Client; redirects are never followed (a client configured to
+   *     follow redirects is replaced by an equivalent non-redirecting client built from its
+   *     settings, while a {@link HttpClient.Redirect#NEVER} client is used as-is).
    */
   public HttpMcpTransport(
       final String baseUrl, final Map<String, String> clientHeaders, final HttpClient httpClient) {
@@ -154,7 +162,9 @@ public final class HttpMcpTransport implements Transport {
    * @param baseUrl The base URL of the remote service.
    * @param clientHeaders Default HTTP headers to include in every request.
    * @param credentialsProvider Provider for retrieving authorization credentials.
-   * @param httpClient Custom HTTP Client; must not follow redirects.
+   * @param httpClient Custom HTTP Client; redirects are never followed (a client configured to
+   *     follow redirects is replaced by an equivalent non-redirecting client built from its
+   *     settings, while a {@link HttpClient.Redirect#NEVER} client is used as-is).
    */
   HttpMcpTransport(
       final String baseUrl,

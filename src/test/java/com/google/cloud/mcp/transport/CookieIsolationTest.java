@@ -110,4 +110,33 @@ class CookieIsolationTest {
       assertTrue(replayed, "Caller-supplied CookieManager should replay Set-Cookie");
     }
   }
+
+  @Test
+  void callerSuppliedCookieHandlerWithRedirectingClient_isHonoured() throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      server.extraResponseHeader("Set-Cookie", "SESSION=user-a-secret; Path=/");
+
+      HttpClient customClient =
+          HttpClient.newBuilder()
+              .followRedirects(HttpClient.Redirect.NORMAL)
+              .cookieHandler(new CookieManager())
+              .build();
+      McpToolboxClient client =
+          McpToolboxClient.builder().baseUrl(server.baseUrl()).httpClient(customClient).build();
+
+      client.loadToolset().join();
+      client.invokeTool("t", Map.of("user", "A")).join();
+      client.invokeTool("t", Map.of("user", "B")).join();
+
+      List<FakeMcpServer.Recorded> recorded = server.requests();
+      assertEquals(5, recorded.size());
+      boolean replayed =
+          recorded.stream()
+              .anyMatch(
+                  req ->
+                      req.headers().containsKey("cookie")
+                          && req.headers().get("cookie").contains("SESSION=user-a-secret"));
+      assertTrue(replayed, "CookieManager from redirecting client should be carried over");
+    }
+  }
 }

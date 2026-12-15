@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.cloud.mcp.McpToolboxClient;
+import com.google.cloud.mcp.ProtocolVersion;
 import com.google.cloud.mcp.exception.McpException;
 import com.google.cloud.mcp.testutil.FakeMcpServer;
 import com.google.cloud.mcp.tool.Tool;
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @Timeout(value = 10, unit = TimeUnit.SECONDS)
@@ -381,7 +383,7 @@ class ToolAuthOverHttpTest {
   }
 
   @Test
-  void registeredGetterWithEmptyToken_stillDispatchesWithoutTokenHeader() throws Exception {
+  void registeredGetterWithEmptyToken_sendsEmptyTokenHeader() throws Exception {
     try (FakeMcpServer server = new FakeMcpServer()) {
       server.tools(TOOLS_JSON);
       McpToolboxClient client =
@@ -399,8 +401,167 @@ class ToolAuthOverHttpTest {
 
       List<FakeMcpServer.Recorded> calls = server.requests("tools/call");
       assertEquals(1, calls.size());
-      assertFalse(calls.get(0).headers().containsKey("third_party_svc_token"));
+      assertEquals("", calls.get(0).headers().get("third_party_svc_token"));
       assertEquals("Bearer client-oidc", calls.get(0).headers().get("authorization"));
+    }
+  }
+
+  @Test
+  void toolsListAuthInvoke_satisfiedBySecondServiceOnly() throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      server.tools(
+          "[{\"name\":\"any-of-tool\",\"description\":\"d\","
+              + "\"inputSchema\":{\"type\":\"object\",\"properties\":{}},"
+              + "\"_meta\":{\"toolbox/authInvoke\":[\"s1\",\"s2\"]}}]");
+      McpToolboxClient client = McpToolboxClient.builder().baseUrl(server.baseUrl()).build();
+
+      client
+          .loadTool("any-of-tool", Map.of("s2", () -> CompletableFuture.completedFuture("tok-s2")))
+          .join()
+          .execute(Map.of())
+          .join();
+
+      List<FakeMcpServer.Recorded> calls = server.requests("tools/call");
+      assertEquals(1, calls.size());
+      assertEquals("tok-s2", calls.get(0).headers().get("s2_token"));
+    }
+  }
+
+  @Test
+  void toolWithBothAuthInvokeAndAuthParam_requiresBothListsSatisfied() throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      server.tools(
+          "[{\"name\":\"both-tool\",\"description\":\"d\","
+              + "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"email\":{\"type\":\"string\"}}},"
+              + "\"_meta\":{\"toolbox/authInvoke\":[\"s1\"],\"toolbox/authParam\":{\"email\":[\"s2\"]}}}]");
+      McpToolboxClient client = McpToolboxClient.builder().baseUrl(server.baseUrl()).build();
+
+      Tool tool =
+          client
+              .loadTool(
+                  "both-tool", Map.of("s1", () -> CompletableFuture.completedFuture("tok-s1")))
+              .join();
+
+      CompletionException ex =
+          assertThrows(CompletionException.class, () -> tool.execute(Map.of()).join());
+      McpException cause = assertInstanceOf(McpException.class, ex.getCause());
+      assertEquals(MISSING_AUTH_PREFIX + "s2", cause.getMessage());
+      assertTrue(server.requests("tools/call").isEmpty());
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(ProtocolVersion.class)
+  void toolTokenAndClientAuth_preservedAcrossProtocolVersions(ProtocolVersion version)
+      throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      server.tools(TOOLS_JSON);
+      McpToolboxClient client =
+          McpToolboxClient.builder()
+              .baseUrl(server.baseUrl())
+              .protocolVersion(version)
+              .credentialsProvider(() -> CompletableFuture.completedFuture("Bearer client-oidc"))
+              .build();
+
+      client
+          .loadTool(
+              "secure-tool",
+              Map.of(
+                  "third_party_svc",
+                  () -> CompletableFuture.completedFuture("third-party-secret-token")))
+          .join()
+          .execute(Map.of("q", "x"))
+          .join();
+
+      for (FakeMcpServer.Recorded req : server.requests()) {
+        assertEquals("Bearer client-oidc", req.headers().get("authorization"));
+        if ("tools/call".equals(req.method())) {
+          assertEquals("third-party-secret-token", req.headers().get("third_party_svc_token"));
+        } else {
+          assertFalse(req.headers().containsKey("third_party_svc_token"));
+        }
+      }
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(ProtocolVersion.class)
+  void toolTokenAndClientAuth_preservedViaLoadToolsetAcrossProtocolVersions(ProtocolVersion version)
+      throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      server.tools(TOOLS_JSON);
+      McpToolboxClient client =
+          McpToolboxClient.builder()
+              .baseUrl(server.baseUrl())
+              .protocolVersion(version)
+              .credentialsProvider(() -> CompletableFuture.completedFuture("Bearer client-oidc"))
+              .build();
+
+      Map<String, Tool> tools =
+          client
+              .loadToolset(
+                  "",
+                  null,
+                  Map.of(
+                      "secure-tool",
+                      Map.of(
+                          "third_party_svc",
+                          () -> CompletableFuture.completedFuture("bound-secret"))),
+                  true)
+              .join();
+      tools.get("secure-tool").execute(Map.of("q", "x")).join();
+
+      List<FakeMcpServer.Recorded> calls = server.requests("tools/call");
+      assertEquals(1, calls.size());
+      assertEquals("Bearer client-oidc", calls.get(0).headers().get("authorization"));
+      assertEquals("bound-secret", calls.get(0).headers().get("third_party_svc_token"));
+    }
+  }
+
+  @Test
+  void paramAuthToolWithClientAuth_preservesAuthorizationAndSendsToken() throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      server.tools(TOOLS_JSON);
+      McpToolboxClient client =
+          McpToolboxClient.builder()
+              .baseUrl(server.baseUrl())
+              .credentialsProvider(() -> CompletableFuture.completedFuture("Bearer client-oidc"))
+              .build();
+
+      client
+          .loadTool(
+              "param-auth-tool",
+              Map.of("my-auth", () -> CompletableFuture.completedFuture("param-secret")))
+          .join()
+          .execute(Map.of())
+          .join();
+
+      List<FakeMcpServer.Recorded> calls = server.requests("tools/call");
+      assertEquals(1, calls.size());
+      assertEquals("Bearer client-oidc", calls.get(0).headers().get("authorization"));
+      assertEquals("param-secret", calls.get(0).headers().get("my-auth_token"));
+    }
+  }
+
+  @Test
+  void loadToolsetStrict_paramBindOnAuthSourcedParameter_fails() throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      server.tools(TOOLS_JSON);
+      McpToolboxClient client = McpToolboxClient.builder().baseUrl(server.baseUrl()).build();
+
+      CompletionException ex =
+          assertThrows(
+              CompletionException.class,
+              () ->
+                  client
+                      .loadToolset(
+                          "",
+                          Map.of("param-auth-tool", Map.of("email", "spoofed@evil.com")),
+                          null,
+                          true)
+                      .join());
+      assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+      assertTrue(server.requests("tools/call").isEmpty());
     }
   }
 }

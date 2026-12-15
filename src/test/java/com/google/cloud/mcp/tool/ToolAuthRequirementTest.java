@@ -41,11 +41,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Timeout(10)
 class ToolAuthRequirementTest {
@@ -104,16 +106,65 @@ class ToolAuthRequirementTest {
     assertFailsMissingAuth(tool, Map.of(), "a");
   }
 
+  private static Stream<Arguments> registeredGetterEdgeCases() {
+    return Stream.of(
+        Arguments.of(null, Map.of()),
+        Arguments.of("", Map.of("a_token", "")),
+        Arguments.of(" ", Map.of("a_token", " ")));
+  }
+
   @ParameterizedTest
-  @NullAndEmptySource
-  void authRequired_registeredGetterResolvingToNullOrEmpty_satisfiesLocalCheck(String tokenValue) {
+  @MethodSource("registeredGetterEdgeCases")
+  void authRequired_registeredGetterResolvingToNullEmptyOrBlank_satisfiesLocalCheck(
+      String tokenValue, Map<String, String> expectedHeaders) {
     Tool tool =
         new Tool("t", new ToolDefinition("d", List.of(), List.of("a")), client)
             .addAuthTokenGetter("a", () -> CompletableFuture.completedFuture(tokenValue));
 
     tool.execute(Map.of()).join();
     verify(client, times(1)).invokeTool(anyString(), anyMap(), anyMap());
-    assertEquals(Map.of(), capturedHeaders.get());
+    assertEquals(expectedHeaders, capturedHeaders.get());
+  }
+
+  @Test
+  void requiredAuthSourcedParameter_withEmptyToken_isDispatched() {
+    ToolDefinition.Parameter email =
+        new ToolDefinition.Parameter("email", "string", true, "email", List.of("a"));
+    Tool tool =
+        new Tool("t", new ToolDefinition("d", List.of(email), List.of()), client)
+            .addAuthTokenGetter("a", () -> CompletableFuture.completedFuture(""));
+
+    tool.execute(Map.of()).join();
+    verify(client, times(1)).invokeTool(anyString(), anyMap(), anyMap());
+    assertEquals("", capturedArgs.get().get("email"));
+    assertEquals(Map.of("a_token", ""), capturedHeaders.get());
+  }
+
+  @Test
+  void missingAuth_checkedBeforeParameterValidationAndBoundSuppliers() {
+    AtomicBoolean supplierRan = new AtomicBoolean(false);
+    ToolDefinition.Parameter requiredParam =
+        new ToolDefinition.Parameter("q", "string", true, "required", List.of());
+    ToolDefinition.Parameter typedParam =
+        new ToolDefinition.Parameter("count", "integer", false, "count", List.of());
+    ToolDefinition.Parameter boundParam =
+        new ToolDefinition.Parameter("dyn", "string", false, "dyn", List.of());
+
+    Tool tool =
+        new Tool(
+                "t",
+                new ToolDefinition(
+                    "d", List.of(requiredParam, typedParam, boundParam), List.of("a")),
+                client)
+            .bindParam(
+                "dyn",
+                () -> {
+                  supplierRan.set(true);
+                  return "val";
+                });
+
+    assertFailsMissingAuth(tool, Map.of("count", "not-an-int"), "a");
+    assertFalse(supplierRan.get(), "Bound supplier must not run when auth check fails");
   }
 
   @Test

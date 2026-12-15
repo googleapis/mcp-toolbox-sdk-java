@@ -430,7 +430,7 @@ client.loadTool("check-order-status").thenCompose(tool -> {
 
 ## Security Defaults
 
-* Redirects are never followed. A 3xx response to any request fails with `McpException`. A custom `HttpClient` passed to the builder must use `HttpClient.Redirect.NEVER` (the JDK default); otherwise `build()` throws `IllegalArgumentException`.
+* Redirects are never followed. A 3xx response to any request fails with `McpException`. If you pass a custom `HttpClient` that is configured to follow redirects, the SDK sends its requests through an equivalent client with redirects disabled, built from the supplied client's cookie handler, connect timeout, proxy, authenticator, executor, TLS settings and HTTP version; other customisations of that client are not carried over.
 * The default `HttpClient` does not store cookies. Supply a custom `HttpClient` with a `CookieHandler` if you need them.
 * A toolset name is sent as a single URL path segment: `/`, `\`, `?`, `#`, `%`, spaces and control characters are percent-encoded, and the names `.` and `..` are rejected.
 * Initialization fails if the server answers `notifications/initialized` with a non-2xx status.

@@ -26,6 +26,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -77,11 +82,7 @@ public abstract class BaseMcpTransport implements Transport {
             ? preferredProtocolVersion
             : ProtocolVersion.VERSION_2025_11_25;
     if (httpClient != null) {
-      if (httpClient.followRedirects() != HttpClient.Redirect.NEVER) {
-        throw new IllegalArgumentException(
-            "Custom HttpClient must disable redirects (HttpClient.Redirect.NEVER)");
-      }
-      this.httpClient = httpClient;
+      this.httpClient = withoutRedirects(httpClient);
     } else {
       HttpClient.Builder builder =
           HttpClient.newBuilder()
@@ -93,6 +94,29 @@ public abstract class BaseMcpTransport implements Transport {
       this.httpClient = builder.build();
     }
     this.objectMapper = new ObjectMapper();
+  }
+
+  private static HttpClient withoutRedirects(final HttpClient client) {
+    HttpClient.Redirect policy = client.followRedirects();
+    if (policy == HttpClient.Redirect.NEVER) {
+      return client;
+    }
+    if (policy == null) {
+      throw new IllegalArgumentException(
+          "Custom HttpClient must report a redirect policy (followRedirects() returned null)");
+    }
+    HttpClient.Builder builder =
+        HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .version(client.version())
+            .sslContext(client.sslContext())
+            .sslParameters(client.sslParameters());
+    client.cookieHandler().ifPresent(builder::cookieHandler);
+    client.connectTimeout().ifPresent(builder::connectTimeout);
+    client.proxy().ifPresent(builder::proxy);
+    client.authenticator().ifPresent(builder::authenticator);
+    client.executor().ifPresent(builder::executor);
+    return builder.build();
   }
 
   @Override
@@ -205,7 +229,12 @@ public abstract class BaseMcpTransport implements Transport {
     int status = response.statusCode();
     if (status >= 300 && status < 400) {
       String location =
-          response.headers().firstValue("Location").map(value -> " to " + value).orElse("");
+          response
+              .headers()
+              .firstValue("Location")
+              .filter(value -> !value.isEmpty())
+              .map(value -> " to " + value)
+              .orElse("");
       throw new McpException(
           "Toolbox server responded with HTTP "
               + status
@@ -258,16 +287,34 @@ public abstract class BaseMcpTransport implements Transport {
         base.getScheme() + "://" + base.getRawAuthority() + path + "/" + segment + query);
   }
 
+  private static final String SEGMENT_SAFE = "-._~!$&'()*+,;=:@";
+
   private static String encodeToolsetName(final String name) {
-    StringBuilder out = new StringBuilder(name.length());
-    for (int i = 0; i < name.length(); i++) {
-      char c = name.charAt(i);
-      if (c <= 0x20 || c == 0x7F || c == '%' || c == '/' || c == '\\' || c == '?' || c == '#') {
+    final ByteBuffer utf8;
+    try {
+      utf8 =
+          StandardCharsets.UTF_8
+              .newEncoder()
+              .onMalformedInput(CodingErrorAction.REPORT)
+              .onUnmappableCharacter(CodingErrorAction.REPORT)
+              .encode(CharBuffer.wrap(name));
+    } catch (CharacterCodingException e) {
+      throw new IllegalArgumentException("Invalid toolset name: not valid Unicode text", e);
+    }
+    StringBuilder out = new StringBuilder(utf8.remaining());
+    while (utf8.hasRemaining()) {
+      int c = utf8.get() & 0xFF;
+      boolean safe =
+          (c >= 'A' && c <= 'Z')
+              || (c >= 'a' && c <= 'z')
+              || (c >= '0' && c <= '9')
+              || SEGMENT_SAFE.indexOf(c) >= 0;
+      if (safe) {
+        out.append((char) c);
+      } else {
         out.append('%')
             .append(Character.toUpperCase(Character.forDigit(c >> 4, 16)))
             .append(Character.toUpperCase(Character.forDigit(c & 0xF, 16)));
-      } else {
-        out.append(c);
       }
     }
     return out.toString();

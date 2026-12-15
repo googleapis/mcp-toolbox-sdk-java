@@ -163,7 +163,7 @@ class ToolTest {
   }
 
   @Test
-  void resolvedAuth_withNullAndEmptyTokens_ignoresThemSafely() {
+  void resolvedAuth_dropsNullTokensAndSendsEmptyTokens() {
     ToolDefinition def = new ToolDefinition("test-tool", List.of(), List.of());
     Map<String, String> tokens = new HashMap<>();
     tokens.put("svc-null", null);
@@ -176,10 +176,8 @@ class ToolTest {
 
     resolvedAuth.applyTo(finalArgs, extraHeaders, def);
 
-    // Only the valid token should be mapped
-    assertEquals(Map.of("svc-valid_token", "validToken"), extraHeaders);
+    assertEquals(Map.of("svc-empty_token", "", "svc-valid_token", "validToken"), extraHeaders);
     assertTrue(!extraHeaders.containsKey("svc-null_token"));
-    assertTrue(!extraHeaders.containsKey("svc-empty_token"));
   }
 
   @Test

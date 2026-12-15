@@ -70,7 +70,18 @@ class ToolsetUrlTest {
         Arguments.of(".. ", "/mcp/..%20"),
         Arguments.of("..\u0000\u001f\u007f", "/mcp/..%00%1F%7F"),
         Arguments.of("..\\admin", "/mcp/..%5Cadmin"),
-        Arguments.of("a b?c=d#e", "/mcp/a%20b%3Fc=d%23e"));
+        Arguments.of("a b?c=d#e", "/mcp/a%20b%3Fc=d%23e"),
+        Arguments.of("a\"b", "/mcp/a%22b"),
+        Arguments.of("a<b>", "/mcp/a%3Cb%3E"),
+        Arguments.of("a{b}", "/mcp/a%7Bb%7D"),
+        Arguments.of("a|b", "/mcp/a%7Cb"),
+        Arguments.of("a^b", "/mcp/a%5Eb"),
+        Arguments.of("a`b", "/mcp/a%60b"),
+        Arguments.of("a[b]", "/mcp/a%5Bb%5D"),
+        Arguments.of("a\u00A0b", "/mcp/a%C2%A0b"),
+        Arguments.of("工具", "/mcp/%E5%B7%A5%E5%85%B7"),
+        Arguments.of("café", "/mcp/caf%C3%A9"),
+        Arguments.of("\uD83D\uDE80", "/mcp/%F0%9F%9A%80"));
   }
 
   @ParameterizedTest
@@ -249,16 +260,31 @@ class ToolsetUrlTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"\"", "<", "{"})
-  void illegalUriCharactersOutsideEncodeSet_areRejectedBeforeAnyRequest(String badName)
-      throws Exception {
+  @ValueSource(strings = {"\uD800", ".\uD800."})
+  void invalidUtf16SurrogateNames_areRejectedBeforeAnyRequest(String badName) throws Exception {
     try (FakeMcpServer server = new FakeMcpServer()) {
       HttpMcpTransport transport = new HttpMcpTransport(server.baseUrl() + "/mcp");
       CompletionException ex =
           assertThrows(
               CompletionException.class, () -> transport.listTools(badName, Map.of()).join());
-      assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+      IllegalArgumentException cause =
+          assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+      assertTrue(
+          cause.getMessage().contains("Invalid toolset name"),
+          "Expected 'Invalid toolset name', got: " + cause.getMessage());
       assertTrue(server.requests().isEmpty(), "No network request must be sent");
+    }
+  }
+
+  @Test
+  void baseUrlWithMatrixParameters_isPreserved() throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      HttpMcpTransport transport = new HttpMcpTransport(server.baseUrl() + "/base;v=1/mcp/");
+      transport.listTools("my_toolset", Map.of()).join();
+
+      List<FakeMcpServer.Recorded> listReqs = server.requests("tools/list");
+      assertEquals(1, listReqs.size());
+      assertEquals("/base;v=1/mcp/my_toolset", listReqs.get(0).requestTarget());
     }
   }
 
