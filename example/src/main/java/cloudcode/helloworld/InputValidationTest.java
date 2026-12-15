@@ -63,8 +63,9 @@ public class InputValidationTest {
       Tool tool = client.loadTool("get-toy-price").join();
 
       // 4. Register Auth
-      // We manually register the token getter so the Tool object can inject the header.
-      tool.addAuthTokenGetter("google_auth", () -> CompletableFuture.completedFuture(idToken));
+      // addAuthTokenGetter returns a new Tool, so keep using the returned instance.
+      tool =
+          tool.addAuthTokenGetter("google_auth", () -> CompletableFuture.completedFuture(idToken));
 
       // --- Test Case A: Valid Input ---
       System.out.println("\n[Test A] Sending VALID input (String)...");
