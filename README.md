@@ -317,7 +317,7 @@ You must provide the SDK with an `AuthTokenGetter` (a function that returns a `C
 **Important:** The **Service Name** (or Auth Source) used when adding the getter (e.g., `"salesforce_auth"`) must exactly match the name of the corresponding auth source defined in the tool's configuration.
 
 ```java
-import com.google.cloud.mcp.AuthTokenGetter;
+import com.google.cloud.mcp.auth.AuthTokenGetter;
 
 // Define your token retrieval logic
 AuthTokenGetter salesforceTokenGetter = () -> {
@@ -325,10 +325,9 @@ AuthTokenGetter salesforceTokenGetter = () -> {
 };
 //example tool: search-salesforce and related sample params
 client.loadTool("search-salesforce").thenCompose(tool -> {
-    // Register the getter. It will be called every time 'execute' is run.
-    tool.addAuthTokenGetter("salesforce_auth", salesforceTokenGetter);
-    
-    return tool.execute(Map.of("query", "recent leads"));
+    // addAuthTokenGetter returns a new Tool instance; call execute on the returned instance.
+    return tool.addAuthTokenGetter("salesforce_auth", salesforceTokenGetter)
+        .execute(Map.of("query", "recent leads"));
 });
 ```
 
@@ -340,7 +339,7 @@ Here is a complete example of how to configure and invoke an authenticated tool.
 
 ```java
 import com.google.cloud.mcp.McpToolboxClient;
-import com.google.cloud.mcp.AuthTokenGetter;
+import com.google.cloud.mcp.auth.AuthTokenGetter;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
@@ -360,10 +359,10 @@ public class AuthExample {
         // 3. Load tool, attach auth, and execute
         client.loadTool("my-tool")
             .thenCompose(tool -> {
-                // "my_auth" must match the name in the tool's authSources config
-                tool.addAuthTokenGetter("my_auth", tokenGetter);
-                
-                return tool.execute(Map.of("input", "some input"));
+                // "my_auth" must match the name in the tool's authSources config.
+                // addAuthTokenGetter returns a new Tool instance.
+                return tool.addAuthTokenGetter("my_auth", tokenGetter)
+                    .execute(Map.of("input", "some input"));
             })
             .thenAccept(result -> {
                 // Pick the first item from the response.
@@ -396,11 +395,11 @@ Bind a fixed value to a tool object.
 
 ```java
 client.loadTool("get-toy-price").thenCompose(tool -> {
-    // Bind 'currency' to 'USD' permanently for this tool instance
-    tool.bindParam("currency", "USD");
-    
+    // bindParam returns a new Tool with 'currency' fixed to 'USD'; the original tool is unchanged
+    Tool boundTool = tool.bindParam("currency", "USD");
+
     // Now invoke without specifying currency
-    return tool.execute(Map.of("description", "lego set")); 
+    return boundTool.execute(Map.of("description", "lego set"));
 });
 ```
 
@@ -410,11 +409,12 @@ Instead of a static value, you can bind a parameter to a synchronous or asynchro
 
 ```java
 client.loadTool("check-order-status").thenCompose(tool -> {
-    // Bind 'user_id' to a function that fetches the current user from context
-    tool.bindParam("user_id", () -> SecurityContext.getCurrentUser().getId());
-    
+    // Bind 'user_id' to a function that fetches the current user from context.
+    // bindParam returns a new Tool; use the returned instance.
+    Tool boundTool = tool.bindParam("user_id", () -> SecurityContext.getCurrentUser().getId());
+
     // Invoke: The SDK will call the supplier to fill 'user_id'
-    return tool.execute(Map.of("order_id", "12345"));
+    return boundTool.execute(Map.of("order_id", "12345"));
 });
 ```
 
