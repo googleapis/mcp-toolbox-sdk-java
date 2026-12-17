@@ -22,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.cloud.mcp.McpToolboxClient;
 import com.google.cloud.mcp.ProtocolVersion;
 import com.google.cloud.mcp.exception.McpException;
@@ -540,6 +542,53 @@ class ToolAuthOverHttpTest {
       assertEquals(1, calls.size());
       assertEquals("Bearer client-oidc", calls.get(0).headers().get("authorization"));
       assertEquals("param-secret", calls.get(0).headers().get("my-auth_token"));
+      JsonNode arguments =
+          new ObjectMapper().readTree(calls.get(0).body()).path("params").path("arguments");
+      assertFalse(arguments.has("email"));
+      assertFalse(calls.get(0).body().contains("param-secret"));
+    }
+  }
+
+  @Test
+  void requiredAuthSourcedParamOverHttp_succeedsWithoutCallerArgAndNeverSendsTokenInBody()
+      throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      server.tools(
+          "[{\"name\":\"required-param-auth-tool\",\"description\":\"Required param auth tool\","
+              + "\"inputSchema\":{\"type\":\"object\",\"required\":[\"email\",\"q\"],"
+              + "\"properties\":{\"email\":{\"type\":\"string\"},\"q\":{\"type\":\"string\"}}},"
+              + "\"_meta\":{\"toolbox/authParam\":{\"email\":[\"my-auth\"]}}}]");
+      McpToolboxClient client =
+          McpToolboxClient.builder()
+              .baseUrl(server.baseUrl())
+              .credentialsProvider(() -> CompletableFuture.completedFuture("Bearer client-oidc"))
+              .build();
+
+      Tool tool =
+          client
+              .loadTool(
+                  "required-param-auth-tool",
+                  Map.of("my-auth", () -> CompletableFuture.completedFuture("param-secret")))
+              .join();
+
+      tool.execute(Map.of("q", "hello")).join();
+
+      List<FakeMcpServer.Recorded> calls = server.requests("tools/call");
+      assertEquals(1, calls.size());
+      assertEquals("Bearer client-oidc", calls.get(0).headers().get("authorization"));
+      assertEquals("param-secret", calls.get(0).headers().get("my-auth_token"));
+      JsonNode arguments =
+          new ObjectMapper().readTree(calls.get(0).body()).path("params").path("arguments");
+      assertEquals("hello", arguments.path("q").asText());
+      assertFalse(arguments.has("email"));
+      assertFalse(calls.get(0).body().contains("param-secret"));
+
+      CompletionException ex =
+          assertThrows(
+              CompletionException.class,
+              () -> tool.execute(Map.of("q", "hello", "email", "spoofed@evil.com")).join());
+      assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+      assertEquals(1, server.requests("tools/call").size());
     }
   }
 

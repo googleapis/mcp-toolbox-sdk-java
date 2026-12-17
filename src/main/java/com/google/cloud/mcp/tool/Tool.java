@@ -169,14 +169,16 @@ public class Tool {
         this.postProcessors);
   }
 
+  private static boolean isAuthSourced(final ToolDefinition.Parameter param) {
+    return param.authSources() != null && !param.authSources().isEmpty();
+  }
+
   private void requireBindable(final String key) {
     if (definition.parameters() == null) {
       return;
     }
     for (ToolDefinition.Parameter param : definition.parameters()) {
-      if (param.name().equals(key)
-          && param.authSources() != null
-          && !param.authSources().isEmpty()) {
+      if (param.name().equals(key) && isAuthSourced(param)) {
         throw new IllegalArgumentException(
             String.format(
                 "Cannot bind parameter '%s' of tool '%s': its value is provided by authentication"
@@ -292,8 +294,7 @@ public class Tool {
                   .thenCompose(
                       resolvedAuth -> {
                         try {
-                          // Apply credential parameter bindings and extra
-                          // headers
+                          // Apply extra auth headers
                           resolvedAuth.applyTo(finalArgs, extraHeaders, definition);
 
                           // Validation & Cleanup
@@ -351,6 +352,17 @@ public class Tool {
     }
 
     for (ToolDefinition.Parameter param : definition.parameters()) {
+      if (isAuthSourced(param)) {
+        if (args.containsKey(param.name())) {
+          throw new IllegalArgumentException(
+              String.format(
+                  "Cannot provide parameter '%s' of tool '%s': its value is provided by"
+                      + " authentication service(s) %s.",
+                  param.name(), this.name, param.authSources()));
+        }
+        continue;
+      }
+
       Object value = args.get(param.name());
 
       if (value == null && param.defaultValue() != null) {

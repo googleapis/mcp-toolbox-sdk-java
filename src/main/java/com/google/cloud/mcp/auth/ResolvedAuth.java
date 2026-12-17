@@ -41,14 +41,15 @@ public final class ResolvedAuth {
   }
 
   /**
-   * Applies the resolved credentials to the outgoing request parameters and headers.
+   * Applies the resolved credentials to the outgoing request headers.
    *
-   * <p>Each token is written only to the {@code <service>_token} header and {@code Authorization}
-   * is never modified. An empty token is sent as an empty value.
+   * <p>Each token is written only to the {@code <service>_token} header; {@code Authorization} and
+   * {@code finalArgs} are never modified. An empty token is sent as an empty value.
    *
-   * @param finalArgs The map of arguments for the tool execution.
+   * @param finalArgs The map of arguments for the tool execution (unused; retained for binary
+   *     compatibility).
    * @param extraHeaders The map of extra headers for the tool execution.
-   * @param definition The tool definition to inspect for parameter auth mappings.
+   * @param definition The tool definition (unused; retained for binary compatibility).
    */
   public void applyTo(
       Map<String, Object> finalArgs, Map<String, String> extraHeaders, ToolDefinition definition) {
@@ -56,25 +57,7 @@ public final class ResolvedAuth {
     for (Map.Entry<String, String> entry : tokens.entrySet()) {
       String serviceName = entry.getKey();
       String token = entry.getValue();
-
-      // A. Parameter mapping
-      String paramName = findParameterForService(definition, serviceName);
-      if (paramName != null) {
-        finalArgs.put(paramName, token);
-      }
-
-      // B. Header mapping
       extraHeaders.put(serviceName + "_token", token);
     }
-  }
-
-  private static String findParameterForService(ToolDefinition definition, String serviceName) {
-    if (definition.parameters() == null) return null;
-    for (ToolDefinition.Parameter param : definition.parameters()) {
-      if (param.authSources() != null && param.authSources().contains(serviceName)) {
-        return param.name();
-      }
-    }
-    return null;
   }
 }

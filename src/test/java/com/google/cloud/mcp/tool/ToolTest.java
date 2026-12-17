@@ -17,6 +17,7 @@
 package com.google.cloud.mcp.tool;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -70,9 +71,10 @@ class ToolTest {
 
   /**
    * Regression test: when several authenticated services resolve their tokens concurrently, {@link
-   * Tool#execute(Map)} must not drop any credential header or authenticated argument from the
-   * outgoing request. The previous implementation mutated the non-thread-safe finalArgs /
-   * extraHeaders HashMaps from each getter's completion thread, which could lose writes.
+   * Tool#execute(Map)} must not drop any credential header from the outgoing request, and must
+   * never inject tokens into the tool arguments. The previous implementation mutated the
+   * non-thread-safe finalArgs / extraHeaders HashMaps from each getter's completion thread, which
+   * could lose writes.
    */
   @Test
   void execute_withManyConcurrentAuthGetters_doesNotDropCredentials() {
@@ -129,10 +131,28 @@ class ToolTest {
             "tok-" + i,
             headers.get("svc" + i + "_token"),
             "missing/garbled svc" + i + "_token header on iteration " + iter);
-        assertEquals(
-            "tok-" + i, args.get("p" + i), "missing/garbled p" + i + " arg on iteration " + iter);
+        assertFalse(
+            args.containsKey("p" + i),
+            "token must not be injected into p" + i + " arg on iteration " + iter);
       }
     }
+  }
+
+  @Test
+  void resolvedAuth_doesNotWriteTokensIntoArgsWhenAuthSourcesPresent() {
+    ToolDefinition def =
+        new ToolDefinition(
+            "test-tool",
+            List.of(new ToolDefinition.Parameter("email", "string", true, "email", List.of("svc"))),
+            List.of());
+    ResolvedAuth resolvedAuth = new ResolvedAuth(Map.of("svc", "secret-token"));
+    Map<String, Object> finalArgs = new HashMap<>();
+    Map<String, String> extraHeaders = new HashMap<>();
+
+    resolvedAuth.applyTo(finalArgs, extraHeaders, def);
+
+    assertTrue(finalArgs.isEmpty());
+    assertEquals(Map.of("svc_token", "secret-token"), extraHeaders);
   }
 
   @Test
