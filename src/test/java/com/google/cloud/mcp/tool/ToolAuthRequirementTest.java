@@ -136,8 +136,63 @@ class ToolAuthRequirementTest {
 
     tool.execute(Map.of()).join();
     verify(client, times(1)).invokeTool(anyString(), anyMap(), anyMap());
-    assertEquals("", capturedArgs.get().get("email"));
+    assertFalse(capturedArgs.get().containsKey("email"));
     assertEquals(Map.of("a_token", ""), capturedHeaders.get());
+  }
+
+  @Test
+  void requiredAuthSourcedParameter_succeedsWithoutCallerArgAndOmitsFromArgs() {
+    ToolDefinition.Parameter email =
+        new ToolDefinition.Parameter(
+            "email", "string", true, "email", List.of("a"), "default@example.com");
+    ToolDefinition.Parameter query =
+        new ToolDefinition.Parameter("q", "string", true, "query", List.of());
+    Tool tool =
+        new Tool("t", new ToolDefinition("d", List.of(email, query), List.of()), client)
+            .addAuthTokenGetter("a", () -> CompletableFuture.completedFuture("tok-a"));
+
+    tool.execute(Map.of("q", "hello")).join();
+    verify(client, times(1)).invokeTool(anyString(), anyMap(), anyMap());
+    assertEquals(Map.of("q", "hello"), capturedArgs.get());
+    assertFalse(capturedArgs.get().containsKey("email"));
+    assertEquals(Map.of("a_token", "tok-a"), capturedHeaders.get());
+  }
+
+  @Test
+  void authSourcedParameter_callerSuppliedValue_throwsAndDoesNotInvokeClient() {
+    ToolDefinition.Parameter email =
+        new ToolDefinition.Parameter("email", "string", true, "email", List.of("a"));
+    Tool tool =
+        new Tool("t", new ToolDefinition("d", List.of(email), List.of()), client)
+            .addAuthTokenGetter("a", () -> CompletableFuture.completedFuture("tok-a"));
+
+    CompletionException ex =
+        assertThrows(
+            CompletionException.class,
+            () -> tool.execute(Map.of("email", "spoofed@evil.com")).join());
+    IllegalArgumentException cause =
+        assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+    assertTrue(
+        cause.getMessage().contains("email") && cause.getMessage().contains("a"),
+        "Unexpected message: " + cause.getMessage());
+    verifyNoInteractions(client);
+  }
+
+  @Test
+  void authSourcedParameter_callerSuppliedNullValue_isFilteredAndSucceeds() {
+    ToolDefinition.Parameter email =
+        new ToolDefinition.Parameter("email", "string", true, "email", List.of("a"));
+    Tool tool =
+        new Tool("t", new ToolDefinition("d", List.of(email), List.of()), client)
+            .addAuthTokenGetter("a", () -> CompletableFuture.completedFuture("tok-a"));
+
+    Map<String, Object> args = new HashMap<>();
+    args.put("email", null);
+    tool.execute(args).join();
+
+    verify(client, times(1)).invokeTool(anyString(), anyMap(), anyMap());
+    assertTrue(capturedArgs.get().isEmpty());
+    assertEquals(Map.of("a_token", "tok-a"), capturedHeaders.get());
   }
 
   @Test
@@ -385,7 +440,7 @@ class ToolAuthRequirementTest {
         original.addAuthTokenGetter("a", () -> CompletableFuture.completedFuture("tok-a"));
     authed.execute(Map.of()).join();
     assertEquals(Map.of("a_token", "tok-a"), capturedHeaders.get());
-    assertEquals("tok-a", capturedArgs.get().get("email"));
+    assertFalse(capturedArgs.get().containsKey("email"));
   }
 
   @Test
