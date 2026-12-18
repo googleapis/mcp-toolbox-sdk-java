@@ -39,6 +39,8 @@ public class Tool {
   private final String name;
   private final ToolDefinition definition;
   private final McpToolboxClient client;
+  private final List<String> authRequired;
+  private final List<ToolDefinition.Parameter> authParameters;
 
   private final Map<String, Object> boundParameters;
   private final Map<String, AuthTokenGetter> authGetters;
@@ -49,7 +51,11 @@ public class Tool {
    * Constructs a new Tool.
    *
    * @param toolName The name of the tool.
-   * @param toolDefinition The definition of the tool.
+   * @param toolDefinition The definition of the tool as loaded from the server. Parameters
+   *     populated from an authentication service are kept for authentication checks and are not
+   *     exposed by {@link #definition()}. The authentication requirements are copied when the tool
+   *     is constructed; later changes to the lists in the definition do not affect the tool's
+   *     authentication checks.
    * @param toolboxClient The client used to invoke the tool.
    */
   public Tool(
@@ -57,8 +63,10 @@ public class Tool {
       final ToolDefinition toolDefinition,
       final McpToolboxClient toolboxClient) {
     this.name = toolName;
-    this.definition = toolDefinition;
     this.client = toolboxClient;
+    this.authRequired = toolDefinition == null ? null : snapshot(toolDefinition.authRequired());
+    this.authParameters = authSourcedParameters(toolDefinition);
+    this.definition = callerFacingDefinition(toolDefinition);
     this.boundParameters = Collections.emptyMap();
     this.authGetters = Collections.emptyMap();
     this.preProcessors = Collections.emptyList();
@@ -66,16 +74,17 @@ public class Tool {
   }
 
   private Tool(
-      final String toolName,
+      final Tool source,
       final ToolDefinition toolDefinition,
-      final McpToolboxClient toolboxClient,
       final Map<String, Object> initialBoundParameters,
       final Map<String, AuthTokenGetter> initialAuthGetters,
       final List<ToolPreProcessor> initialPreProcessors,
       final List<ToolPostProcessor> initialPostProcessors) {
-    this.name = toolName;
+    this.name = source.name;
     this.definition = toolDefinition;
-    this.client = toolboxClient;
+    this.client = source.client;
+    this.authRequired = source.authRequired;
+    this.authParameters = source.authParameters;
     this.boundParameters = Collections.unmodifiableMap(initialBoundParameters);
     this.authGetters = Collections.unmodifiableMap(initialAuthGetters);
     this.preProcessors = Collections.unmodifiableList(initialPreProcessors);
@@ -92,7 +101,11 @@ public class Tool {
   }
 
   /**
-   * Returns the definition of the tool.
+   * Returns the definition of the tool as seen by the caller.
+   *
+   * <p>The definition lists only the parameters that the caller supplies to {@link #execute}.
+   * Parameters bound with {@code bindParam} and parameters populated from an authentication service
+   * are not listed.
    *
    * @return The tool definition.
    */
@@ -114,13 +127,7 @@ public class Tool {
     newBound.put(key, value);
     ToolDefinition newDef = pruneParameter(this.definition, key);
     return new Tool(
-        this.name,
-        newDef,
-        this.client,
-        newBound,
-        this.authGetters,
-        this.preProcessors,
-        this.postProcessors);
+        this, newDef, newBound, this.authGetters, this.preProcessors, this.postProcessors);
   }
 
   /**
@@ -137,13 +144,7 @@ public class Tool {
     newBound.put(key, valueSupplier);
     ToolDefinition newDef = pruneParameter(this.definition, key);
     return new Tool(
-        this.name,
-        newDef,
-        this.client,
-        newBound,
-        this.authGetters,
-        this.preProcessors,
-        this.postProcessors);
+        this, newDef, newBound, this.authGetters, this.preProcessors, this.postProcessors);
   }
 
   /**
@@ -160,9 +161,8 @@ public class Tool {
     Map<String, AuthTokenGetter> newAuth = new HashMap<>(this.authGetters);
     newAuth.put(serviceName, getter);
     return new Tool(
-        this.name,
+        this,
         this.definition,
-        this.client,
         this.boundParameters,
         newAuth,
         this.preProcessors,
@@ -173,12 +173,65 @@ public class Tool {
     return param.authSources() != null && !param.authSources().isEmpty();
   }
 
-  private void requireBindable(final String key) {
-    if (definition.parameters() == null) {
-      return;
+  private static List<String> snapshot(final List<String> services) {
+    return services == null ? null : Collections.unmodifiableList(new ArrayList<>(services));
+  }
+
+  private static List<ToolDefinition.Parameter> authSourcedParameters(
+      final ToolDefinition toolDefinition) {
+    List<ToolDefinition.Parameter> selected = new ArrayList<>();
+    if (toolDefinition != null && toolDefinition.parameters() != null) {
+      for (ToolDefinition.Parameter param : toolDefinition.parameters()) {
+        if (param != null && isAuthSourced(param)) {
+          selected.add(
+              new ToolDefinition.Parameter(
+                  param.name(),
+                  param.type(),
+                  param.required(),
+                  param.description(),
+                  snapshot(param.authSources()),
+                  param.defaultValue()));
+        }
+      }
     }
-    for (ToolDefinition.Parameter param : definition.parameters()) {
-      if (param.name().equals(key) && isAuthSourced(param)) {
+    return Collections.unmodifiableList(selected);
+  }
+
+  private boolean isAuthParameterName(final String paramName) {
+    for (ToolDefinition.Parameter authParam : authParameters) {
+      if (Objects.equals(authParam.name(), paramName)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private ToolDefinition callerFacingDefinition(final ToolDefinition toolDefinition) {
+    if (authParameters.isEmpty()) {
+      return toolDefinition;
+    }
+    List<ToolDefinition.Parameter> visible = new ArrayList<>();
+    for (ToolDefinition.Parameter param : toolDefinition.parameters()) {
+      if (param == null || !isAuthParameterName(param.name())) {
+        visible.add(param);
+      }
+    }
+    return withParameters(toolDefinition, visible);
+  }
+
+  private static ToolDefinition withParameters(
+      final ToolDefinition original, final List<ToolDefinition.Parameter> parameters) {
+    return new ToolDefinition(
+        original.description(),
+        parameters,
+        original.authRequired(),
+        original.readOnlyHint(),
+        original.destructiveHint());
+  }
+
+  private void requireBindable(final String key) {
+    for (ToolDefinition.Parameter param : authParameters) {
+      if (param.name().equals(key)) {
         throw new IllegalArgumentException(
             String.format(
                 "Cannot bind parameter '%s' of tool '%s': its value is provided by authentication"
@@ -199,12 +252,7 @@ public class Tool {
         newParams.add(param);
       }
     }
-    return new ToolDefinition(
-        original.description(),
-        newParams,
-        original.authRequired(),
-        original.readOnlyHint(),
-        original.destructiveHint());
+    return withParameters(original, newParams);
   }
 
   /**
@@ -217,13 +265,7 @@ public class Tool {
     List<ToolPreProcessor> newPre = new ArrayList<>(this.preProcessors);
     newPre.add(processor);
     return new Tool(
-        this.name,
-        this.definition,
-        this.client,
-        this.boundParameters,
-        this.authGetters,
-        newPre,
-        this.postProcessors);
+        this, this.definition, this.boundParameters, this.authGetters, newPre, this.postProcessors);
   }
 
   /**
@@ -236,21 +278,33 @@ public class Tool {
     List<ToolPostProcessor> newPost = new ArrayList<>(this.postProcessors);
     newPost.add(processor);
     return new Tool(
-        this.name,
-        this.definition,
-        this.client,
-        this.boundParameters,
-        this.authGetters,
-        this.preProcessors,
-        newPost);
+        this, this.definition, this.boundParameters, this.authGetters, this.preProcessors, newPost);
   }
 
   /**
    * Executes the tool with the provided arguments, applying any bound parameters and resolving
    * authentication tokens.
    *
-   * <p>If the tool declares an authentication requirement for which no token getter is registered,
-   * the returned future fails with {@link McpException} before any request is sent.
+   * <ol>
+   *   <li>If the tool declares an authentication requirement for which no token getter is
+   *       registered, the returned future fails with {@link McpException}.
+   *   <li>Pre-processors run on a copy of {@code args}.
+   *   <li>The resulting arguments are validated against {@link #definition()} in this order: a
+   *       required parameter without a default that is absent from the arguments; an argument for a
+   *       parameter populated from an authentication service (with any value, including {@code
+   *       null}); then value checks, where an argument whose value is {@code null} is treated as
+   *       omitted (so an explicit {@code null} for a required parameter without a default is
+   *       reported at this stage) and a value of the wrong type is rejected. Each failure completes
+   *       the returned future with {@link IllegalArgumentException}.
+   *   <li>Bound parameter values are resolved, then every registered token getter is invoked.
+   *   <li>The request is sent; parameters populated from an authentication service are never part
+   *       of the request arguments, the service derives them from the {@code <service>_token}
+   *       header.
+   *   <li>Post-processors run on the result of the request.
+   * </ol>
+   *
+   * <p>When one of the first three steps fails, no bound parameter supplier or token getter is
+   * invoked and no request is sent. Post-processors do not run when an earlier step fails.
    *
    * @param args The arguments for the tool invocation.
    * @return A CompletableFuture containing the result of the tool execution.
@@ -279,7 +333,10 @@ public class Tool {
               Map<String, String> extraHeaders =
                   java.util.Collections.synchronizedMap(new HashMap<>());
 
-              // 1. Apply Bound Parameters
+              // 1. Validation & Cleanup
+              validateAndSanitizeArgs(finalArgs);
+
+              // 2. Apply Bound Parameters
               for (Map.Entry<String, Object> entry : boundParameters.entrySet()) {
                 Object val = entry.getValue();
                 if (val instanceof Supplier) {
@@ -288,17 +345,17 @@ public class Tool {
                   finalArgs.put(entry.getKey(), val);
                 }
               }
+              // Null values (omitted arguments and bound values that resolve to null) are never
+              // sent.
+              finalArgs.values().removeIf(Objects::isNull);
 
-              // 2. Resolve Auth & Execute
+              // 3. Resolve Auth & Execute
               return AuthResolver.resolve(authGetters)
                   .thenCompose(
                       resolvedAuth -> {
                         try {
                           // Apply extra auth headers
                           resolvedAuth.applyTo(finalArgs, extraHeaders, definition);
-
-                          // Validation & Cleanup
-                          validateAndSanitizeArgs(finalArgs);
                           return client.invokeTool(name, finalArgs, extraHeaders);
                         } catch (Exception e) {
                           return CompletableFuture.failedFuture(e);
@@ -315,11 +372,9 @@ public class Tool {
 
   private Set<String> missingAuthServices() {
     Set<String> missing = new TreeSet<>();
-    collectMissing(definition.authRequired(), missing);
-    if (definition.parameters() != null) {
-      for (ToolDefinition.Parameter param : definition.parameters()) {
-        collectMissing(param.authSources(), missing);
-      }
+    collectMissing(authRequired, missing);
+    for (ToolDefinition.Parameter param : authParameters) {
+      collectMissing(param.authSources(), missing);
     }
     return missing;
   }
@@ -338,31 +393,44 @@ public class Tool {
     }
   }
 
+  private IllegalArgumentException missingRequiredException(final ToolDefinition.Parameter param) {
+    return new IllegalArgumentException(
+        String.format("Missing required parameter '%s' for tool '%s'.", param.name(), this.name));
+  }
+
   /**
-   * Validates arguments against the tool definition and removes null values.
+   * Validates arguments in three stages: missing required parameters without defaults, any argument
+   * supplied for an authentication-sourced parameter (including {@code null}), and value checks
+   * (where {@code null} values are treated as omitted here and removed in {@link #execute} before
+   * the request is sent) covering default injection, required checks, and type checks.
    *
    * @param args The arguments to validate.
    */
   private void validateAndSanitizeArgs(final Map<String, Object> args) {
-    // Remove nulls first (filtering none values)
-    args.values().removeIf(Objects::isNull);
+    List<ToolDefinition.Parameter> params =
+        definition.parameters() == null ? Collections.emptyList() : definition.parameters();
 
-    if (definition.parameters() == null) {
-      return;
+    // Stage 1: Missing required parameters without defaults.
+    for (ToolDefinition.Parameter param : params) {
+      if (param.required() && param.defaultValue() == null && !args.containsKey(param.name())) {
+        throw missingRequiredException(param);
+      }
     }
 
-    for (ToolDefinition.Parameter param : definition.parameters()) {
-      if (isAuthSourced(param)) {
-        if (args.containsKey(param.name())) {
-          throw new IllegalArgumentException(
-              String.format(
-                  "Cannot provide parameter '%s' of tool '%s': its value is provided by"
-                      + " authentication service(s) %s.",
-                  param.name(), this.name, param.authSources()));
-        }
-        continue;
+    // Stage 2: Arguments supplied for authentication-sourced parameters (with any value).
+    for (ToolDefinition.Parameter param : authParameters) {
+      if (args.containsKey(param.name())) {
+        throw new IllegalArgumentException(
+            String.format(
+                "Cannot provide parameter '%s' of tool '%s': its value is provided by"
+                    + " authentication service(s) %s.",
+                param.name(), this.name, param.authSources()));
       }
+    }
 
+    // Stage 3: Value checks (null values are treated as omitted here and removed in execute before
+    // the request is sent): inject defaults, then check required and type constraints.
+    for (ToolDefinition.Parameter param : params) {
       Object value = args.get(param.name());
 
       if (value == null && param.defaultValue() != null) {
@@ -372,9 +440,7 @@ public class Tool {
 
       // A. Check Required Parameters
       if (param.required() && value == null) {
-        throw new IllegalArgumentException(
-            String.format(
-                "Missing required parameter '%s' for tool '%s'.", param.name(), this.name));
+        throw missingRequiredException(param);
       }
 
       // B. Check Parameter Types (only if value is present)

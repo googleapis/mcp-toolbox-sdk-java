@@ -24,7 +24,10 @@ import java.util.List;
  * Represents the definition of a tool, including its description and parameters.
  *
  * @param description A description of what the tool does.
- * @param parameters A list of parameters the tool accepts.
+ * @param parameters The parameters of the tool. A definition returned by the server includes
+ *     parameters populated from an authentication service; {@link Tool#definition()} lists only the
+ *     parameters the caller supplies, so parameters bound with {@code bindParam} and parameters
+ *     populated from an authentication service are not listed there.
  * @param authRequired List of auth services required by the tool.
  * @param readOnlyHint Hint indicating whether the tool is read-only.
  * @param destructiveHint Hint indicating whether the tool is destructive.
@@ -41,7 +44,10 @@ public record ToolDefinition(
    * Backward-compatible constructor.
    *
    * @param description A description of what the tool does.
-   * @param parameters A list of parameters the tool accepts.
+   * @param parameters The parameters of the tool. A definition returned by the server includes
+   *     parameters populated from an authentication service; {@link Tool#definition()} lists only
+   *     the parameters the caller supplies, so parameters bound with {@code bindParam} and
+   *     parameters populated from an authentication service are not listed there.
    * @param authRequired List of auth services required.
    */
   public ToolDefinition(String description, List<Parameter> parameters, List<String> authRequired) {
@@ -55,7 +61,8 @@ public record ToolDefinition(
    * @param type The type of the parameter (e.g., "string", "number").
    * @param required Whether the parameter is required.
    * @param description A description of the parameter.
-   * @param authSources A list of authentication sources for this parameter.
+   * @param authSources The authentication services that can populate this parameter. When
+   *     non-empty, the caller must not supply the parameter.
    * @param defaultValue The default value for the parameter.
    */
   @JsonIgnoreProperties(ignoreUnknown = true)
@@ -74,7 +81,8 @@ public record ToolDefinition(
      * @param type The type of the parameter.
      * @param required Whether the parameter is required.
      * @param description A description of the parameter.
-     * @param authSources Authentication sources list.
+     * @param authSources The authentication services that can populate this parameter. When
+     *     non-empty, the caller must not supply the parameter.
      */
     public Parameter(
         String name, String type, boolean required, String description, List<String> authSources) {
