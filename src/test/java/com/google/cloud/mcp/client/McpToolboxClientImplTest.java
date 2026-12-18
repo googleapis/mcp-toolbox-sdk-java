@@ -809,11 +809,13 @@ class McpToolboxClientImplTest {
     initFutureField.set(delegate, CompletableFuture.completedFuture(null));
 
     CompletableFuture<TransportManifest> future =
-        transport.listTools("invalid path with spaces \\", java.util.Collections.emptyMap());
+        transport.listTools("..", java.util.Collections.emptyMap());
     java.util.concurrent.ExecutionException ex =
         org.junit.jupiter.api.Assertions.assertThrows(
             java.util.concurrent.ExecutionException.class, future::get);
     assertTrue(ex.getCause() instanceof IllegalArgumentException);
+    verify(mockHttpClient, org.mockito.Mockito.never())
+        .sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
   }
 
   @Test

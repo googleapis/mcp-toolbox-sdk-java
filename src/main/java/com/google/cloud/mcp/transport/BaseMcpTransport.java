@@ -25,6 +25,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -62,7 +67,10 @@ public abstract class BaseMcpTransport implements Transport {
     if (baseUrl == null || baseUrl.isEmpty()) {
       throw new IllegalArgumentException("Base URL must be provided");
     }
-    this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+    this.baseUrl =
+        (baseUrl.endsWith("/") && baseUrl.indexOf('?') < 0)
+            ? baseUrl.substring(0, baseUrl.length() - 1)
+            : baseUrl;
     this.clientHeaders =
         clientHeaders != null
             ? java.util.Collections.unmodifiableMap(new java.util.HashMap<>(clientHeaders))
@@ -191,9 +199,70 @@ public abstract class BaseMcpTransport implements Transport {
 
   protected abstract void applyProtocolHeaders(final HttpRequest.Builder builder);
 
+  private URI toolsetUri(final String toolsetName) {
+    URI base = URI.create(baseUrl);
+    if (base.getRawAuthority() == null) {
+      throw new IllegalArgumentException("Base URL must include a host: " + baseUrl);
+    }
+    if (toolsetName == null || toolsetName.isEmpty()) {
+      return base;
+    }
+    if (".".equals(toolsetName) || "..".equals(toolsetName)) {
+      throw new IllegalArgumentException(
+          "Invalid toolset name '" + toolsetName + "'. Toolset names must not be '.' or '..'.");
+    }
+    String path = base.getRawPath();
+    if (path.endsWith("/")) {
+      path = path.substring(0, path.length() - 1);
+    }
+    String segment = encodeToolsetName(toolsetName);
+    String query = base.getRawQuery() != null ? "?" + base.getRawQuery() : "";
+    return URI.create(
+        base.getScheme() + "://" + base.getRawAuthority() + path + "/" + segment + query);
+  }
+
+  private static final String SEGMENT_SAFE = "-._~!$&'()*+,;=:@";
+
+  private static String encodeToolsetName(final String name) {
+    final ByteBuffer utf8;
+    try {
+      utf8 =
+          StandardCharsets.UTF_8
+              .newEncoder()
+              .onMalformedInput(CodingErrorAction.REPORT)
+              .onUnmappableCharacter(CodingErrorAction.REPORT)
+              .encode(CharBuffer.wrap(name));
+    } catch (CharacterCodingException e) {
+      throw new IllegalArgumentException("Invalid toolset name: not valid Unicode text", e);
+    }
+    StringBuilder out = new StringBuilder(utf8.remaining());
+    while (utf8.hasRemaining()) {
+      int c = utf8.get() & 0xFF;
+      boolean safe =
+          (c >= 'A' && c <= 'Z')
+              || (c >= 'a' && c <= 'z')
+              || (c >= '0' && c <= '9')
+              || SEGMENT_SAFE.indexOf(c) >= 0;
+      if (safe) {
+        out.append((char) c);
+      } else {
+        out.append('%')
+            .append(Character.toUpperCase(Character.forDigit(c >> 4, 16)))
+            .append(Character.toUpperCase(Character.forDigit(c & 0xF, 16)));
+      }
+    }
+    return out.toString();
+  }
+
   @Override
   public final CompletableFuture<TransportManifest> listTools(
       final String toolsetName, final Map<String, String> metadata) {
+    final URI uri;
+    try {
+      uri = toolsetUri(toolsetName);
+    } catch (IllegalArgumentException e) {
+      return CompletableFuture.failedFuture(e);
+    }
     if (this.baseUrl.toLowerCase(java.util.Locale.ROOT).startsWith("http://")
         && !metadata.isEmpty()) {
       logger.warning(HTTP_WARNING);
@@ -202,14 +271,12 @@ public abstract class BaseMcpTransport implements Transport {
         .thenCompose(v -> mergeHeaders(metadata))
         .thenCompose(
             mergedHeaders -> {
-              String path = toolsetName != null && !toolsetName.isEmpty() ? "/" + toolsetName : "";
-              String url = baseUrl + path;
               try {
                 JsonRpc.Request listReq = new JsonRpc.Request("tools/list", Map.of());
                 String body = objectMapper.writeValueAsString(listReq);
                 HttpRequest.Builder req =
                     HttpRequest.newBuilder()
-                        .uri(URI.create(url))
+                        .uri(uri)
                         .POST(HttpRequest.BodyPublishers.ofString(body));
                 mergedHeaders.forEach(req::setHeader);
                 applyProtocolHeaders(req);
