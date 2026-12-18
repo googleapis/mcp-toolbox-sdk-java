@@ -67,7 +67,9 @@ public interface McpToolboxClient {
    * {@code ".."} and names that are not valid Unicode text are rejected before any request is sent.
    *
    * @param toolsetName The name of the toolset to load (or null for all).
-   * @param paramBinds A map of Tool Name -> (Parameter Name -> Value) to pre-bind.
+   * @param paramBinds A map of Tool Name -> (Parameter Name -> Value) to pre-bind. Binding a
+   *     parameter populated from an authentication service fails with {@link
+   *     IllegalArgumentException}.
    * @param authBinds A map of Tool Name -> (Service Name -> Token Getter) to pre-bind.
    * @param strict If true, throws an exception if bindings refer to tools that do not exist in the
    *     fetched toolset.
@@ -185,6 +187,13 @@ public interface McpToolboxClient {
 
     /**
      * Sets a custom {@link java.net.http.HttpClient} for connection management.
+     *
+     * <p>Redirects are never followed. A client configured to follow redirects is replaced by an
+     * equivalent non-redirecting client built from its settings; a client that already uses {@link
+     * java.net.http.HttpClient.Redirect#NEVER} is used as-is; a client whose {@code
+     * followRedirects()} returns {@code null} is rejected with {@link IllegalArgumentException}
+     * when the SDK client is built. When no client is supplied, the SDK creates one that never
+     * follows redirects and stores no cookies.
      *
      * @param httpClient The custom HttpClient.
      * @return The builder instance.

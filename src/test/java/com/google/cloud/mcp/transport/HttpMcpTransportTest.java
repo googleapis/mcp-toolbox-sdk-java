@@ -43,6 +43,8 @@ import java.util.concurrent.ExecutionException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Timeout(value = 5, unit = java.util.concurrent.TimeUnit.SECONDS)
 class HttpMcpTransportTest {
@@ -54,6 +56,7 @@ class HttpMcpTransportTest {
   @SuppressWarnings("unchecked")
   void setUp() {
     mockClient = mock(HttpClient.class);
+    when(mockClient.followRedirects()).thenReturn(HttpClient.Redirect.NEVER);
     transport = new HttpMcpTransport("https://test-mcp-service.com", mockClient);
   }
 
@@ -499,6 +502,35 @@ class HttpMcpTransportTest {
         transport.listTools("", Map.of("bad header", "v"));
     ExecutionException ex = assertThrows(ExecutionException.class, future::get);
     assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+    verify(mockClient, times(2))
+        .sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {100, 101, 199})
+  @SuppressWarnings("unchecked")
+  void testListTools_notificationReturnsInformationalStatus_failsFuture(int status)
+      throws Exception {
+    HttpResponse<String> mockInitResponse = mock(HttpResponse.class);
+    when(mockInitResponse.statusCode()).thenReturn(200);
+    when(mockInitResponse.body())
+        .thenReturn(
+            "{\"jsonrpc\":\"2.0\",\"id\":\"1\",\"result\":{\"protocolVersion\":\"2025-11-25\"}}");
+
+    HttpResponse<String> mockInitializedResponse = mock(HttpResponse.class);
+    when(mockInitializedResponse.statusCode()).thenReturn(status);
+    when(mockInitializedResponse.body()).thenReturn("");
+
+    when(mockClient.<String>sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+        .thenReturn(CompletableFuture.completedFuture(mockInitResponse))
+        .thenReturn(CompletableFuture.completedFuture(mockInitializedResponse));
+
+    CompletableFuture<TransportManifest> future = transport.listTools("", Map.of());
+    ExecutionException ex = assertThrows(ExecutionException.class, future::get);
+    McpException cause = assertInstanceOf(McpException.class, ex.getCause());
+    assertTrue(
+        cause.getMessage().contains("Initialized notification failed: " + status),
+        "Expected 'Initialized notification failed: " + status + "', got: " + cause.getMessage());
     verify(mockClient, times(2))
         .sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
   }

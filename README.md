@@ -332,7 +332,13 @@ client.loadTool("search-salesforce").thenCompose(tool -> {
 });
 ```
 
-**Tip:** Your token retriever function is invoked every time an authenticated parameter requires a token for a tool call. Consider implementing caching logic within this function to avoid redundant token fetching or generation, especially for tokens with longer validity periods or if the retrieval process is resource-intensive.
+> [!NOTE]
+> Tool tokens are sent to the Toolbox service in a `<service_name>_token` header. They are never written to the `Authorization` header, which is reserved for client-to-server authentication. If a tool requires authentication and no token getter is registered for at least one of the services it accepts, `execute` fails with `McpException` before any request is sent. A token getter's result is sent as returned, including an empty string; if it resolves to `null`, no token header is sent.
+
+> [!IMPORTANT]
+> Parameters that the Toolbox service fills from an authentication service (authenticated parameters) are never supplied by the caller. They are not listed in `tool.definition().parameters()`, and the SDK never sends them in the tool arguments, even when the tool marks them as required or gives them a default; the Toolbox service derives their value from the token header. Passing one to `execute`, with any value including `null`, fails with `IllegalArgumentException` before any token getter runs or any request is sent. `client.listTools()` and the `loadToolset` overloads that return `ToolDefinition`s still return the definitions exactly as the server sent them, including these parameters.
+
+**Tip:** Every token getter registered on a tool is invoked each time the tool is executed; calls that are rejected locally, for example because of invalid arguments, do not invoke it. Consider implementing caching logic within this function to avoid redundant token fetching or generation, especially for tokens with longer validity periods or if the retrieval process is resource-intensive.
 
 ### Complete Authentication Example
 
@@ -423,9 +429,15 @@ client.loadTool("check-order-status").thenCompose(tool -> {
 >
 > You don't need to modify tool configurations to bind parameter values.
 
+> [!NOTE]
+> Parameters that the Toolbox service fills from an authentication service (authenticated parameters) cannot be bound or passed to `execute`; both fail with `IllegalArgumentException` for them.
+
 ## Security Defaults
 
+* Redirects are never followed. A 3xx response to any request fails with `McpException`. If you pass a custom `HttpClient` that is configured to follow redirects, the SDK sends its requests through an equivalent client with redirects disabled, built from the supplied client's cookie handler, connect timeout, proxy, authenticator, executor, TLS settings and HTTP version; other customisations of that client are not carried over. A client that reports no redirect policy is rejected with `IllegalArgumentException`.
+* The default `HttpClient` does not store cookies. Supply a custom `HttpClient` with a `CookieHandler` if you need them.
 * A toolset name is sent as a single URL path segment. Every character other than ASCII letters, digits and `- . _ ~ ! $ & ' ( ) * + , ; = : @` is percent-encoded as UTF-8, so characters such as `/`, `\`, `?`, `#`, `%`, spaces, control characters and non-ASCII text cannot change the request path. The names `.` and `..`, and names that are not valid Unicode text, are rejected before any request is sent.
+* Initialization fails if the server answers `notifications/initialized` with a non-2xx status.
 
 ## Error Handling
 

@@ -17,6 +17,7 @@
 package com.google.cloud.mcp.tool;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -70,9 +71,10 @@ class ToolTest {
 
   /**
    * Regression test: when several authenticated services resolve their tokens concurrently, {@link
-   * Tool#execute(Map)} must not drop any credential header or authenticated argument from the
-   * outgoing request. The previous implementation mutated the non-thread-safe finalArgs /
-   * extraHeaders HashMaps from each getter's completion thread, which could lose writes.
+   * Tool#execute(Map)} must not drop any credential header from the outgoing request, and must
+   * never inject tokens into the tool arguments. The previous implementation mutated the
+   * non-thread-safe finalArgs / extraHeaders HashMaps from each getter's completion thread, which
+   * could lose writes.
    */
   @Test
   void execute_withManyConcurrentAuthGetters_doesNotDropCredentials() {
@@ -129,14 +131,32 @@ class ToolTest {
             "tok-" + i,
             headers.get("svc" + i + "_token"),
             "missing/garbled svc" + i + "_token header on iteration " + iter);
-        assertEquals(
-            "tok-" + i, args.get("p" + i), "missing/garbled p" + i + " arg on iteration " + iter);
+        assertFalse(
+            args.containsKey("p" + i),
+            "token must not be injected into p" + i + " arg on iteration " + iter);
       }
     }
   }
 
   @Test
-  void resolvedAuth_appliesTokensWithCorrectBearerNormalization() {
+  void resolvedAuth_doesNotWriteTokensIntoArgsWhenAuthSourcesPresent() {
+    ToolDefinition def =
+        new ToolDefinition(
+            "test-tool",
+            List.of(new ToolDefinition.Parameter("email", "string", true, "email", List.of("svc"))),
+            List.of());
+    ResolvedAuth resolvedAuth = new ResolvedAuth(Map.of("svc", "secret-token"));
+    Map<String, Object> finalArgs = new HashMap<>();
+    Map<String, String> extraHeaders = new HashMap<>();
+
+    resolvedAuth.applyTo(finalArgs, extraHeaders, def);
+
+    assertTrue(finalArgs.isEmpty());
+    assertEquals(Map.of("svc_token", "secret-token"), extraHeaders);
+  }
+
+  @Test
+  void resolvedAuth_appliesTokensOnlyToServiceTokenHeaders() {
     ToolDefinition def = new ToolDefinition("test-tool", List.of(), List.of());
     Map<String, String> tokens =
         Map.of(
@@ -154,17 +174,16 @@ class ToolTest {
     assertEquals("rawToken123", extraHeaders.get("svc-raw_token"));
     assertEquals("Bearer alreadyPrefixed456", extraHeaders.get("svc-prefixed_token"));
     assertEquals("bearer alreadyPrefixed789", extraHeaders.get("svc-lowercase-prefixed_token"));
-
-    // Verify standard OIDC authorization header matches and doesn't double prefix
-    String authHeader = extraHeaders.get("Authorization");
-    assertTrue(
-        authHeader.equals("Bearer rawToken123")
-            || authHeader.equals("Bearer alreadyPrefixed456")
-            || authHeader.equals("bearer alreadyPrefixed789"));
+    assertEquals(
+        Map.of(
+            "svc-raw_token", "rawToken123",
+            "svc-prefixed_token", "Bearer alreadyPrefixed456",
+            "svc-lowercase-prefixed_token", "bearer alreadyPrefixed789"),
+        extraHeaders);
   }
 
   @Test
-  void resolvedAuth_withNullAndEmptyTokens_ignoresThemSafely() {
+  void resolvedAuth_dropsNullTokensAndSendsEmptyTokens() {
     ToolDefinition def = new ToolDefinition("test-tool", List.of(), List.of());
     Map<String, String> tokens = new HashMap<>();
     tokens.put("svc-null", null);
@@ -177,11 +196,8 @@ class ToolTest {
 
     resolvedAuth.applyTo(finalArgs, extraHeaders, def);
 
-    // Only the valid token should be mapped
-    assertEquals("Bearer validToken", extraHeaders.get("Authorization"));
-    assertEquals("validToken", extraHeaders.get("svc-valid_token"));
+    assertEquals(Map.of("svc-empty_token", "", "svc-valid_token", "validToken"), extraHeaders);
     assertTrue(!extraHeaders.containsKey("svc-null_token"));
-    assertTrue(!extraHeaders.containsKey("svc-empty_token"));
   }
 
   @Test
@@ -233,7 +249,7 @@ class ToolTest {
 
     resolvedAuth.applyTo(finalArgs, extraHeaders, def);
 
-    assertEquals("Bearer token", extraHeaders.get("Authorization"));
+    assertEquals(Map.of("svc_token", "token"), extraHeaders);
     assertTrue(finalArgs.isEmpty());
   }
 
@@ -264,8 +280,7 @@ class ToolTest {
 
     resolvedAuth.applyTo(finalArgs, extraHeaders, def);
 
-    assertEquals("Bearer val3", extraHeaders.get("Authorization"));
-    assertEquals("val3", extraHeaders.get("svc3_token"));
+    assertEquals(Map.of("svc3_token", "val3"), extraHeaders);
     assertTrue(!extraHeaders.containsKey("svc2_token"));
     assertTrue(!extraHeaders.containsKey("null_token"));
   }

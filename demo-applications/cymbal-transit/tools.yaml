@@ -70,7 +70,7 @@ tools:
         description: The UUID of the trip schedule to book.
       - name: passenger_name
         type: string
-        description: Name or ID of the passenger (Bound securely via backend or AuthToken).
+        description: Name or ID of the passenger (Provided securely via AuthToken).
         authServices:
           - name: google_auth
             field: sub
