@@ -186,6 +186,13 @@ public interface McpToolboxClient {
     /**
      * Sets a custom {@link java.net.http.HttpClient} for connection management.
      *
+     * <p>Redirects are never followed. A client configured to follow redirects is replaced by an
+     * equivalent non-redirecting client built from its settings; a client that already uses {@link
+     * java.net.http.HttpClient.Redirect#NEVER} is used as-is; a client whose {@code
+     * followRedirects()} returns {@code null} is rejected with {@link IllegalArgumentException}
+     * when the SDK client is built. When no client is supplied, the SDK creates one that never
+     * follows redirects and stores no cookies.
+     *
      * @param httpClient The custom HttpClient.
      * @return The builder instance.
      */

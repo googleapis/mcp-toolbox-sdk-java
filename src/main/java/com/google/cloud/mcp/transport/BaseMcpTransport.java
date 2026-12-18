@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.cloud.mcp.ProtocolVersion;
 import com.google.cloud.mcp.auth.CredentialsProvider;
+import com.google.cloud.mcp.exception.McpException;
 import com.google.cloud.mcp.tool.ToolDefinition;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -81,11 +82,11 @@ public abstract class BaseMcpTransport implements Transport {
             ? preferredProtocolVersion
             : ProtocolVersion.VERSION_2025_11_25;
     if (httpClient != null) {
-      this.httpClient = httpClient;
+      this.httpClient = withoutRedirects(httpClient);
     } else {
       HttpClient.Builder builder =
           HttpClient.newBuilder()
-              .cookieHandler(new java.net.CookieManager())
+              .followRedirects(HttpClient.Redirect.NEVER)
               .connectTimeout(Duration.ofSeconds(10));
       if (executor != null) {
         builder.executor(executor);
@@ -93,6 +94,29 @@ public abstract class BaseMcpTransport implements Transport {
       this.httpClient = builder.build();
     }
     this.objectMapper = new ObjectMapper();
+  }
+
+  private static HttpClient withoutRedirects(final HttpClient client) {
+    HttpClient.Redirect policy = client.followRedirects();
+    if (policy == HttpClient.Redirect.NEVER) {
+      return client;
+    }
+    if (policy == null) {
+      throw new IllegalArgumentException(
+          "Custom HttpClient must report a redirect policy (followRedirects() returned null)");
+    }
+    HttpClient.Builder builder =
+        HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .version(client.version())
+            .sslContext(client.sslContext())
+            .sslParameters(client.sslParameters());
+    client.cookieHandler().ifPresent(builder::cookieHandler);
+    client.connectTimeout().ifPresent(builder::connectTimeout);
+    client.proxy().ifPresent(builder::proxy);
+    client.authenticator().ifPresent(builder::authenticator);
+    client.executor().ifPresent(builder::executor);
+    return builder.build();
   }
 
   @Override
@@ -191,6 +215,48 @@ public abstract class BaseMcpTransport implements Transport {
                     });
       }
       return initFuture;
+    }
+  }
+
+  /**
+   * Rejects HTTP 3xx redirect responses to prevent unintended credential leakage or redirect
+   * attacks.
+   *
+   * @param response The HTTP response to check.
+   * @throws McpException if the response has a 3xx status code.
+   */
+  static void rejectRedirect(final HttpResponse<?> response) {
+    int status = response.statusCode();
+    if (status >= 300 && status < 400) {
+      String location =
+          response
+              .headers()
+              .firstValue("Location")
+              .filter(value -> !value.isEmpty())
+              .map(value -> " to " + value)
+              .orElse("");
+      throw new McpException(
+          "Toolbox server responded with HTTP "
+              + status
+              + " redirect"
+              + location
+              + "; automatic redirects are disabled for security. Configure the client with the"
+              + " final server URL.");
+    }
+  }
+
+  /**
+   * Validates the HTTP response to {@code notifications/initialized}, rejecting 3xx redirects and
+   * any non-2xx status code.
+   *
+   * @param response The HTTP response returned for the initialized notification.
+   * @throws McpException if the response is a redirect or has a non-2xx status code.
+   */
+  static void checkInitializedNotification(final HttpResponse<String> response) {
+    rejectRedirect(response);
+    int status = response.statusCode();
+    if (status / 100 != 2) {
+      throw new McpException("Initialized notification failed: " + status + " " + response.body());
     }
   }
 
@@ -319,7 +385,11 @@ public abstract class BaseMcpTransport implements Transport {
 
                 return httpClient
                     .sendAsync(requestBuilder.build(), HttpResponse.BodyHandlers.ofString())
-                    .thenApply(res -> new TransportResponse(res.statusCode(), res.body()));
+                    .thenApply(
+                        res -> {
+                          rejectRedirect(res);
+                          return new TransportResponse(res.statusCode(), res.body());
+                        });
               } catch (Exception e) {
                 return CompletableFuture.failedFuture(e);
               }
@@ -332,6 +402,7 @@ public abstract class BaseMcpTransport implements Transport {
   }
 
   private TransportManifest handleListToolsResponse(final HttpResponse<String> response) {
+    rejectRedirect(response);
     if (response.statusCode() != 200) {
       throw new RuntimeException(
           "Failed to list tools. Status: " + response.statusCode() + " " + response.body());

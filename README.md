@@ -425,7 +425,10 @@ client.loadTool("check-order-status").thenCompose(tool -> {
 
 ## Security Defaults
 
+* Redirects are never followed. A 3xx response to any request fails with `McpException`. If you pass a custom `HttpClient` that is configured to follow redirects, the SDK sends its requests through an equivalent client with redirects disabled, built from the supplied client's cookie handler, connect timeout, proxy, authenticator, executor, TLS settings and HTTP version; other customisations of that client are not carried over. A client that reports no redirect policy is rejected with `IllegalArgumentException`.
+* The default `HttpClient` does not store cookies. Supply a custom `HttpClient` with a `CookieHandler` if you need them.
 * A toolset name is sent as a single URL path segment. Every character other than ASCII letters, digits and `- . _ ~ ! $ & ' ( ) * + , ; = : @` is percent-encoded as UTF-8, so characters such as `/`, `\`, `?`, `#`, `%`, spaces, control characters and non-ASCII text cannot change the request path. The names `.` and `..`, and names that are not valid Unicode text, are rejected before any request is sent.
+* Initialization fails if the server answers `notifications/initialized` with a non-2xx status.
 
 ## Error Handling
 
