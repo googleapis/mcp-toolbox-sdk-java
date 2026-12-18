@@ -27,6 +27,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.cloud.mcp.McpToolboxClient;
 import com.google.cloud.mcp.ProtocolVersion;
+import com.google.cloud.mcp.exception.McpException;
 import com.google.cloud.mcp.tool.Tool;
 import com.google.cloud.mcp.tool.ToolDefinition;
 import com.google.cloud.mcp.tool.ToolResult;
@@ -251,13 +252,19 @@ class McpToolboxClientE2ETest {
   void testRunToolAuthWithoutProvidingAuth() {
     Tool tool = client.loadTool("get-row-by-id-auth").join();
     // Running authenticated tool without adding auth token getter
-    ToolResult result = tool.execute(Map.of("id", "2")).join();
+    CompletionException ex =
+        assertThrows(
+            CompletionException.class,
+            () -> {
+              tool.execute(Map.of("id", "2")).join();
+            });
+    assertNotNull(ex.getCause());
     assertTrue(
-        result.isError(),
-        "Expected error when invoking tool without auth token. Output: " + result.text());
+        ex.getCause() instanceof McpException,
+        "Expected McpException but got: " + ex.getCause().getClass().getName());
     assertTrue(
-        result.text().toLowerCase().contains("unauthorized") || result.text().contains("401"),
-        "Expected unauthorized/401 error message. Actual output: " + result.text());
+        ex.getCause().getMessage().contains("my-test-auth"),
+        "Expected my-test-auth error message. Actual output: " + ex.getCause().getMessage());
   }
 
   @Test

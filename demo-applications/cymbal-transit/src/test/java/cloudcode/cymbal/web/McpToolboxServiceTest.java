@@ -18,8 +18,11 @@ package cloudcode.cymbal.web;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -45,7 +48,6 @@ public class McpToolboxServiceTest {
 
   @Mock private McpToolboxClient mockClient;
   @Mock private Tool mockTool;
-  @Mock private Tool mockBoundTool;
 
   private McpToolboxService service;
 
@@ -182,16 +184,15 @@ public class McpToolboxServiceTest {
 
     when(mockClient.loadTool(eq("book-ticket"), anyMap()))
         .thenReturn(CompletableFuture.completedFuture(mockTool));
-    when(mockTool.bindParam("passenger_name", "Jane Doe")).thenReturn(mockBoundTool);
-    when(mockBoundTool.execute(eq(Collections.singletonMap("trip_id", "trip-456"))))
+    when(mockTool.execute(eq(Collections.singletonMap("trip_id", "trip-456"))))
         .thenReturn(CompletableFuture.completedFuture(result));
 
     String response = service.bookTicket("trip-456", "Jane Doe").join();
     assertEquals("Booking confirmed: ID-9988 for Jane Doe", response);
 
     verify(mockClient).loadTool(eq("book-ticket"), anyMap());
-    verify(mockTool).bindParam("passenger_name", "Jane Doe");
-    verify(mockBoundTool).execute(Collections.singletonMap("trip_id", "trip-456"));
+    verify(mockTool, never()).bindParam(anyString(), any(Object.class));
+    verify(mockTool).execute(Collections.singletonMap("trip_id", "trip-456"));
   }
 
   @Test
@@ -201,8 +202,7 @@ public class McpToolboxServiceTest {
 
     when(mockClient.loadTool(eq("book-ticket"), anyMap()))
         .thenReturn(CompletableFuture.completedFuture(mockTool));
-    when(mockTool.bindParam("passenger_name", "Jane Doe")).thenReturn(mockBoundTool);
-    when(mockBoundTool.execute(anyMap())).thenReturn(CompletableFuture.completedFuture(result));
+    when(mockTool.execute(anyMap())).thenReturn(CompletableFuture.completedFuture(result));
 
     String response = service.bookTicket("trip-456", "Jane Doe").join();
     assertEquals("Transaction failed.", response);
@@ -214,8 +214,18 @@ public class McpToolboxServiceTest {
 
     when(mockClient.loadTool(eq("book-ticket"), anyMap()))
         .thenReturn(CompletableFuture.completedFuture(mockTool));
-    when(mockTool.bindParam("passenger_name", "Jane Doe")).thenReturn(mockBoundTool);
-    when(mockBoundTool.execute(anyMap())).thenReturn(CompletableFuture.completedFuture(result));
+    when(mockTool.execute(anyMap())).thenReturn(CompletableFuture.completedFuture(result));
+
+    String response = service.bookTicket("trip-456", "Jane Doe").join();
+    assertEquals("Transaction failed.", response);
+  }
+
+  @Test
+  void testBookTicketExecutionFails() {
+    when(mockClient.loadTool(eq("book-ticket"), anyMap()))
+        .thenReturn(CompletableFuture.completedFuture(mockTool));
+    when(mockTool.execute(anyMap()))
+        .thenReturn(CompletableFuture.failedFuture(new RuntimeException("boom")));
 
     String response = service.bookTicket("trip-456", "Jane Doe").join();
     assertEquals("Transaction failed.", response);
