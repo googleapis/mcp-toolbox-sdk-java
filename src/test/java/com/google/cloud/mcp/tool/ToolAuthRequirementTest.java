@@ -40,6 +40,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -179,20 +180,31 @@ class ToolAuthRequirementTest {
   }
 
   @Test
-  void authSourcedParameter_callerSuppliedNullValue_isFilteredAndSucceeds() {
+  void authSourcedParameter_callerSuppliedNullValue_isRejected() {
     ToolDefinition.Parameter email =
         new ToolDefinition.Parameter("email", "string", true, "email", List.of("a"));
+    AtomicInteger getterCalls = new AtomicInteger();
     Tool tool =
         new Tool("t", new ToolDefinition("d", List.of(email), List.of()), client)
-            .addAuthTokenGetter("a", () -> CompletableFuture.completedFuture("tok-a"));
+            .addAuthTokenGetter(
+                "a",
+                () -> {
+                  getterCalls.incrementAndGet();
+                  return CompletableFuture.completedFuture("tok-a");
+                });
 
     Map<String, Object> args = new HashMap<>();
     args.put("email", null);
-    tool.execute(args).join();
-
-    verify(client, times(1)).invokeTool(anyString(), anyMap(), anyMap());
-    assertTrue(capturedArgs.get().isEmpty());
-    assertEquals(Map.of("a_token", "tok-a"), capturedHeaders.get());
+    CompletionException ex =
+        assertThrows(CompletionException.class, () -> tool.execute(args).join());
+    IllegalArgumentException cause =
+        assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+    assertEquals(
+        "Cannot provide parameter 'email' of tool 't': its value is provided by authentication"
+            + " service(s) [a].",
+        cause.getMessage());
+    verifyNoInteractions(client);
+    assertEquals(0, getterCalls.get());
   }
 
   @Test
