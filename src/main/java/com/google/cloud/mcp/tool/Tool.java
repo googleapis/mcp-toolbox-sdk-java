@@ -23,6 +23,7 @@ import com.google.cloud.mcp.exception.McpException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -41,6 +42,7 @@ public class Tool {
   private final McpToolboxClient client;
   private final List<String> authRequired;
   private final List<ToolDefinition.Parameter> authParameters;
+  private final Set<String> authParameterNames;
 
   private final Map<String, Object> boundParameters;
   private final Map<String, AuthTokenGetter> authGetters;
@@ -66,6 +68,7 @@ public class Tool {
     this.client = toolboxClient;
     this.authRequired = toolDefinition == null ? null : snapshot(toolDefinition.authRequired());
     this.authParameters = authSourcedParameters(toolDefinition);
+    this.authParameterNames = namesOf(this.authParameters);
     this.definition = callerFacingDefinition(toolDefinition);
     this.boundParameters = Collections.emptyMap();
     this.authGetters = Collections.emptyMap();
@@ -85,6 +88,7 @@ public class Tool {
     this.client = source.client;
     this.authRequired = source.authRequired;
     this.authParameters = source.authParameters;
+    this.authParameterNames = source.authParameterNames;
     this.boundParameters = Collections.unmodifiableMap(initialBoundParameters);
     this.authGetters = Collections.unmodifiableMap(initialAuthGetters);
     this.preProcessors = Collections.unmodifiableList(initialPreProcessors);
@@ -197,13 +201,33 @@ public class Tool {
     return Collections.unmodifiableList(selected);
   }
 
+  private static Set<String> namesOf(final List<ToolDefinition.Parameter> parameters) {
+    Set<String> names = new HashSet<>();
+    for (ToolDefinition.Parameter param : parameters) {
+      names.add(param.name());
+    }
+    return Collections.unmodifiableSet(names);
+  }
+
   private boolean isAuthParameterName(final String paramName) {
-    for (ToolDefinition.Parameter authParam : authParameters) {
-      if (Objects.equals(authParam.name(), paramName)) {
-        return true;
+    return authParameterNames.contains(paramName);
+  }
+
+  /**
+   * Returns the parameters of the definition, ignoring every entry that shares a name with an
+   * authentication-sourced parameter, so that no value is ever injected or required for such a
+   * name.
+   */
+  private List<ToolDefinition.Parameter> callerParameters() {
+    List<ToolDefinition.Parameter> params = new ArrayList<>();
+    if (definition.parameters() != null) {
+      for (ToolDefinition.Parameter param : definition.parameters()) {
+        if (!isAuthParameterName(param.name())) {
+          params.add(param);
+        }
       }
     }
-    return false;
+    return params;
   }
 
   private ToolDefinition callerFacingDefinition(final ToolDefinition toolDefinition) {
@@ -402,13 +426,13 @@ public class Tool {
    * Validates arguments in three stages: missing required parameters without defaults, any argument
    * supplied for an authentication-sourced parameter (including {@code null}), and value checks
    * (where {@code null} values are treated as omitted here and removed in {@link #execute} before
-   * the request is sent) covering default injection, required checks, and type checks.
+   * the request is sent) covering default injection, required checks, and type checks. Entries of
+   * the definition that share a name with an authentication-sourced parameter are ignored.
    *
    * @param args The arguments to validate.
    */
   private void validateAndSanitizeArgs(final Map<String, Object> args) {
-    List<ToolDefinition.Parameter> params =
-        definition.parameters() == null ? Collections.emptyList() : definition.parameters();
+    List<ToolDefinition.Parameter> params = callerParameters();
 
     // Stage 1: Missing required parameters without defaults.
     for (ToolDefinition.Parameter param : params) {

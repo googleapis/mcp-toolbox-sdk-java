@@ -20,7 +20,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.clearInvocations;
@@ -173,9 +172,10 @@ class ToolAuthRequirementTest {
             () -> tool.execute(Map.of("email", "spoofed@evil.com")).join());
     IllegalArgumentException cause =
         assertInstanceOf(IllegalArgumentException.class, ex.getCause());
-    assertTrue(
-        cause.getMessage().contains("email") && cause.getMessage().contains("a"),
-        "Unexpected message: " + cause.getMessage());
+    assertEquals(
+        "Cannot provide parameter 'email' of tool 't': its value is provided by authentication"
+            + " service(s) [a].",
+        cause.getMessage());
     verifyNoInteractions(client);
   }
 
@@ -413,9 +413,10 @@ class ToolAuthRequirementTest {
     IllegalArgumentException ex =
         assertThrows(
             IllegalArgumentException.class, () -> tool.bindParam("email", "spoofed@evil.com"));
-    assertTrue(
-        ex.getMessage().contains("email") && ex.getMessage().contains("a"),
-        "Unexpected message: " + ex.getMessage());
+    assertEquals(
+        "Cannot bind parameter 'email' of tool 't': its value is provided by authentication"
+            + " service(s) [a].",
+        ex.getMessage());
     verifyNoInteractions(client);
   }
 
@@ -426,9 +427,10 @@ class ToolAuthRequirementTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> tool.bindParam("email", () -> "spoofed@evil.com"));
-    assertTrue(
-        ex.getMessage().contains("email") && ex.getMessage().contains("a"),
-        "Unexpected message: " + ex.getMessage());
+    assertEquals(
+        "Cannot bind parameter 'email' of tool 't': its value is provided by authentication"
+            + " service(s) [a].",
+        ex.getMessage());
     verifyNoInteractions(client);
   }
 
@@ -437,15 +439,26 @@ class ToolAuthRequirementTest {
     Tool tool =
         new Tool("t", emailAndLimitDef(), client)
             .addAuthTokenGetter("a", () -> CompletableFuture.completedFuture("tok-a"));
-    assertThrows(IllegalArgumentException.class, () -> tool.bindParam("email", "spoofed@evil.com"));
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class, () -> tool.bindParam("email", "spoofed@evil.com"));
+    assertEquals(
+        "Cannot bind parameter 'email' of tool 't': its value is provided by authentication"
+            + " service(s) [a].",
+        ex.getMessage());
     verifyNoInteractions(client);
   }
 
   @Test
   void bindParam_rejectedLeavesOriginalToolUnchanged() {
     Tool original = new Tool("t", emailAndLimitDef(), client);
-    assertThrows(
-        IllegalArgumentException.class, () -> original.bindParam("email", "spoofed@evil.com"));
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class, () -> original.bindParam("email", "spoofed@evil.com"));
+    assertEquals(
+        "Cannot bind parameter 'email' of tool 't': its value is provided by authentication"
+            + " service(s) [a].",
+        ex.getMessage());
     assertFailsMissingAuth(original, Map.of(), "a");
 
     Tool authed =

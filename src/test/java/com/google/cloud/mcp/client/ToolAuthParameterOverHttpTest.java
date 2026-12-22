@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -292,6 +293,50 @@ class ToolAuthParameterOverHttpTest {
       IllegalStateException cause = assertInstanceOf(IllegalStateException.class, ex.getCause());
       assertEquals("boom", cause.getMessage());
       assertTrue(server.requests().isEmpty());
+    }
+  }
+
+  @Test
+  void registeredGetterWithBlankToken_sendsTokenHeader() throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      server.tools(
+          "[{\"name\":\"svc-invoke-tool\",\"description\":\"Svc invoke tool\","
+              + "\"inputSchema\":{\"type\":\"object\",\"properties\":{}},"
+              + "\"_meta\":{\"toolbox/authInvoke\":[\"svc\"]}}]");
+      McpToolboxClient client = McpToolboxClient.builder().baseUrl(server.baseUrl()).build();
+
+      client
+          .loadTool("svc-invoke-tool", Map.of("svc", () -> CompletableFuture.completedFuture(" ")))
+          .join()
+          .execute(Map.of())
+          .join();
+
+      List<FakeMcpServer.Recorded> calls = server.requests("tools/call");
+      assertEquals(1, calls.size());
+      String tokenHeader = headerIgnoreCase(calls.get(0).headers(), "svc_token");
+      assertNotNull(tokenHeader);
+      assertTrue(tokenHeader.isBlank());
+    }
+  }
+
+  @Test
+  void registeredGetterWithNullToken_sendsNoTokenHeader() throws Exception {
+    try (FakeMcpServer server = new FakeMcpServer()) {
+      server.tools(
+          "[{\"name\":\"svc-invoke-tool\",\"description\":\"Svc invoke tool\","
+              + "\"inputSchema\":{\"type\":\"object\",\"properties\":{}},"
+              + "\"_meta\":{\"toolbox/authInvoke\":[\"svc\"]}}]");
+      McpToolboxClient client = McpToolboxClient.builder().baseUrl(server.baseUrl()).build();
+
+      client
+          .loadTool("svc-invoke-tool", Map.of("svc", () -> CompletableFuture.completedFuture(null)))
+          .join()
+          .execute(Map.of())
+          .join();
+
+      List<FakeMcpServer.Recorded> calls = server.requests("tools/call");
+      assertEquals(1, calls.size());
+      assertNull(headerIgnoreCase(calls.get(0).headers(), "svc_token"));
     }
   }
 }

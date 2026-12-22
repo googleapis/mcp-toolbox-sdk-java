@@ -197,7 +197,7 @@ class ToolTest {
     resolvedAuth.applyTo(finalArgs, extraHeaders, def);
 
     assertEquals(Map.of("svc-empty_token", "", "svc-valid_token", "validToken"), extraHeaders);
-    assertTrue(!extraHeaders.containsKey("svc-null_token"));
+    assertFalse(extraHeaders.containsKey("svc-null_token"));
   }
 
   @Test
@@ -281,8 +281,8 @@ class ToolTest {
     resolvedAuth.applyTo(finalArgs, extraHeaders, def);
 
     assertEquals(Map.of("svc3_token", "val3"), extraHeaders);
-    assertTrue(!extraHeaders.containsKey("svc2_token"));
-    assertTrue(!extraHeaders.containsKey("null_token"));
+    assertFalse(extraHeaders.containsKey("svc2_token"));
+    assertFalse(extraHeaders.containsKey("null_token"));
   }
 
   @Test

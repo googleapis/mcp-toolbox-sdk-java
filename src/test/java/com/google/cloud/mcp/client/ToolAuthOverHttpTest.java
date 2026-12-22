@@ -324,6 +324,10 @@ class ToolAuthOverHttpTest {
                           false)
                       .join());
       assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+      assertEquals(
+          "Cannot bind parameter 'email' of tool 'param-auth-tool': its value is provided by"
+              + " authentication service(s) [my-auth].",
+          ex.getCause().getMessage());
       assertTrue(server.requests("tools/call").isEmpty());
     }
   }
@@ -350,6 +354,10 @@ class ToolAuthOverHttpTest {
                           false)
                       .join());
       assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+      assertEquals(
+          "Cannot bind parameter 'email' of tool 'param-auth-tool': its value is provided by"
+              + " authentication service(s) [my-auth].",
+          ex.getCause().getMessage());
       assertTrue(server.requests("tools/call").isEmpty());
     }
   }
@@ -361,7 +369,12 @@ class ToolAuthOverHttpTest {
       McpToolboxClient client = McpToolboxClient.builder().baseUrl(server.baseUrl()).build();
       Tool tool = client.loadTool("param-auth-tool").join();
 
-      assertThrows(IllegalArgumentException.class, () -> tool.bindParam("email", "x"));
+      IllegalArgumentException ex =
+          assertThrows(IllegalArgumentException.class, () -> tool.bindParam("email", "x"));
+      assertEquals(
+          "Cannot bind parameter 'email' of tool 'param-auth-tool': its value is provided by"
+              + " authentication service(s) [my-auth].",
+          ex.getMessage());
     }
   }
 
@@ -588,6 +601,10 @@ class ToolAuthOverHttpTest {
               CompletionException.class,
               () -> tool.execute(Map.of("q", "hello", "email", "spoofed@evil.com")).join());
       assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+      assertEquals(
+          "Cannot provide parameter 'email' of tool 'required-param-auth-tool': its value is"
+              + " provided by authentication service(s) [my-auth].",
+          ex.getCause().getMessage());
       assertEquals(1, server.requests("tools/call").size());
     }
   }
@@ -610,6 +627,10 @@ class ToolAuthOverHttpTest {
                           true)
                       .join());
       assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+      assertEquals(
+          "Cannot bind parameter 'email' of tool 'param-auth-tool': its value is provided by"
+              + " authentication service(s) [my-auth].",
+          ex.getCause().getMessage());
       assertTrue(server.requests("tools/call").isEmpty());
     }
   }

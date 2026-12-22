@@ -494,10 +494,24 @@ class ToolExecuteOrderTest {
             Map.of("q", "x"),
             Map.of("q", "x"));
 
+    List<Class<? extends Throwable>> expectedTypes =
+        List.of(
+            McpException.class,
+            RuntimeException.class,
+            IllegalArgumentException.class,
+            IllegalStateException.class,
+            IllegalStateException.class,
+            RuntimeException.class);
+    List<String> expectedMessages =
+        List.of(MSG + "a", "pre", missing("q"), "sup", "get", "rpc boom");
+
     for (int i = 0; i < failureTools.size(); i++) {
       Tool t = failureTools.get(i).addPostProcessor(countingPost1).addPostProcessor(countingPost2);
       Map<String, Object> args = failureArgs.get(i);
-      assertThrows(CompletionException.class, () -> t.execute(args).join());
+      CompletionException ex =
+          assertThrows(CompletionException.class, () -> t.execute(args).join());
+      assertEquals(expectedTypes.get(i), ex.getCause().getClass());
+      assertEquals(expectedMessages.get(i), ex.getCause().getMessage());
       assertEquals(0, postCalls.get(), "Post-processors must be skipped on failure index " + i);
     }
   }
