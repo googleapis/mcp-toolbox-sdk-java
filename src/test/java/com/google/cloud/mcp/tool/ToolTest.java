@@ -40,6 +40,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -436,5 +437,31 @@ class ToolTest {
     Tool nullParamsTool = new Tool("test-tool", nullParamsDef, client);
     Tool boundNullParamsTool = nullParamsTool.bindParam("p1", "val");
     assertEquals(null, boundNullParamsTool.definition().parameters());
+  }
+
+  @Test
+  void bindParam_keepsDescriptionAuthRequirementsAndHintsOnDerivedDefinition() {
+    ToolDefinition.Parameter p1 =
+        new ToolDefinition.Parameter("p1", "string", false, "d1", List.of());
+    ToolDefinition.Parameter p2 =
+        new ToolDefinition.Parameter("p2", "string", false, "d2", List.of());
+    ToolDefinition.Parameter email =
+        new ToolDefinition.Parameter("email", "string", false, "e", List.of("a"));
+    McpToolboxClient client = mock(McpToolboxClient.class);
+
+    for (List<ToolDefinition.Parameter> params : List.of(List.of(p1, p2), List.of(p1, p2, email))) {
+      ToolDefinition def =
+          new ToolDefinition("desc", params, List.of("z"), Boolean.TRUE, Boolean.FALSE);
+      Tool tool = new Tool("t", def, client);
+      for (Tool derived :
+          List.of(tool.bindParam("p1", "v"), tool.bindParam("p1", (Supplier<Object>) () -> "v"))) {
+        ToolDefinition d = derived.definition();
+        assertEquals("desc", d.description());
+        assertEquals(List.of("z"), d.authRequired());
+        assertEquals(Boolean.TRUE, d.readOnlyHint());
+        assertEquals(Boolean.FALSE, d.destructiveHint());
+        assertEquals(List.of(p2), d.parameters());
+      }
+    }
   }
 }

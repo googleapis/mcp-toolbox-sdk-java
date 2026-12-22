@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -132,6 +133,75 @@ class ToolAuthParameterMutationTest {
     assertEquals(Map.of(), capturedArgs.get());
 
     d3.execute(Map.of()).join();
+    assertEquals(Map.of(), capturedArgs.get());
+  }
+
+  private List<Tool> fiveDerivedTools(Tool base) {
+    return List.of(
+        base.bindParam("q", "v"),
+        base.bindParam("q", (Supplier<Object>) () -> "v"),
+        base.addPreProcessor((n, a) -> CompletableFuture.completedFuture(a)),
+        base.addPostProcessor((n, r) -> CompletableFuture.completedFuture(r)),
+        base.addAuthTokenGetter("other", () -> CompletableFuture.completedFuture("tok-o")));
+  }
+
+  @Test
+  void entryReAdded_everyDerivationPathIgnoresItsDefault() {
+    Tool base = baseTool();
+    base.definition().parameters().add(LEAK);
+    List<Tool> derived = fiveDerivedTools(base);
+
+    for (int i = 0; i < derived.size(); i++) {
+      derived.get(i).execute(Map.of()).join();
+      assertEquals(i < 2 ? Map.of("q", "v") : Map.of(), capturedArgs.get());
+      if (i == 4) {
+        assertEquals(Map.of("a_token", "tok-a", "other_token", "tok-o"), capturedHeaders.get());
+      }
+    }
+  }
+
+  @Test
+  void entryReAdded_derivedToolsStillRejectSuppliedArgument() {
+    Tool base = baseTool();
+    base.definition().parameters().add(LEAK);
+
+    for (Tool variant : fiveDerivedTools(base)) {
+      CompletionException ex =
+          assertThrows(
+              CompletionException.class, () -> variant.execute(Map.of("email", "x")).join());
+      IllegalArgumentException cause =
+          assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+      assertEquals(AUTHMSG, cause.getMessage());
+    }
+    verifyNoInteractions(client);
+  }
+
+  @Test
+  void requiredEntryReAdded_derivedToolsDoNotEnforceIt() {
+    Tool base = baseTool();
+    base.definition()
+        .parameters()
+        .add(new ToolDefinition.Parameter("email", "string", true, "dup", List.of()));
+    List<Tool> derived = fiveDerivedTools(base);
+
+    for (int i = 0; i < derived.size(); i++) {
+      derived.get(i).execute(Map.of()).join();
+      assertEquals(i < 2 ? Map.of("q", "v") : Map.of(), capturedArgs.get());
+    }
+    verify(client, times(5)).invokeTool(anyString(), anyMap(), anyMap());
+  }
+
+  @Test
+  void wrongTypedEntryReAdded_isNotTypeChecked() {
+    Tool base = baseTool();
+    base.definition()
+        .parameters()
+        .add(
+            new ToolDefinition.Parameter("email", "integer", true, "dup", List.of(), "not-an-int"));
+
+    base.execute(Map.of()).join();
+
+    verify(client, times(1)).invokeTool(anyString(), anyMap(), anyMap());
     assertEquals(Map.of(), capturedArgs.get());
   }
 }
