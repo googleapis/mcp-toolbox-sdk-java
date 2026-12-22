@@ -140,8 +140,8 @@ class TransitAgentTools {
   }
 
   @Tool("Book a ticket for a passenger using a specific trip ID.")
-  public String bookTicket(String tripId, String passengerName) {
-    return mcpService.bookTicket(tripId, passengerName).join();
+  public String bookTicket(String tripId) {
+    return mcpService.bookTicket(tripId).join();
   }
 
   @Tool("Semantic search for transit policies regarding luggage, pets, refunds, and general rules.")
@@ -269,15 +269,14 @@ class McpToolboxService {
             });
   }
 
-  public CompletableFuture<String> bookTicket(String tripId, String passengerName) {
+  public CompletableFuture<String> bookTicket(String tripId) {
     AuthTokenGetter toolAuthGetter =
         () -> CompletableFuture.completedFuture(idToken != null ? idToken : "");
     return mcpClient
         .loadTool("book-ticket", Collections.singletonMap("google_auth", toolAuthGetter))
-        .thenCompose(
-            tool ->
-                tool.bindParam("passenger_name", passengerName)
-                    .execute(Collections.singletonMap("trip_id", tripId)))
+        // passenger_name is filled by the Toolbox service from the google_auth token and therefore
+        // must not be bound by the client.
+        .thenCompose(tool -> tool.execute(Collections.singletonMap("trip_id", tripId)))
         .thenApply(
             result -> {
               if (result.isError() || result.content() == null || result.content().isEmpty()) {
@@ -291,6 +290,11 @@ class McpToolboxService {
                 return "Transaction failed.";
               }
               return result.content().get(0).text();
+            })
+        .exceptionally(
+            ex -> {
+              logger.error("Tool execution failed: {}", ex.getMessage());
+              return "Transaction failed.";
             });
   }
 
