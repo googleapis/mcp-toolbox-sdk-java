@@ -187,7 +187,7 @@ public class McpToolboxServiceTest {
     when(mockTool.execute(eq(Collections.singletonMap("trip_id", "trip-456"))))
         .thenReturn(CompletableFuture.completedFuture(result));
 
-    String response = service.bookTicket("trip-456", "Jane Doe").join();
+    String response = service.bookTicket("trip-456").join();
     assertEquals("Booking confirmed: ID-9988 for Jane Doe", response);
 
     verify(mockClient).loadTool(eq("book-ticket"), anyMap());
@@ -204,7 +204,7 @@ public class McpToolboxServiceTest {
         .thenReturn(CompletableFuture.completedFuture(mockTool));
     when(mockTool.execute(anyMap())).thenReturn(CompletableFuture.completedFuture(result));
 
-    String response = service.bookTicket("trip-456", "Jane Doe").join();
+    String response = service.bookTicket("trip-456").join();
     assertEquals("Transaction failed.", response);
   }
 
@@ -216,7 +216,7 @@ public class McpToolboxServiceTest {
         .thenReturn(CompletableFuture.completedFuture(mockTool));
     when(mockTool.execute(anyMap())).thenReturn(CompletableFuture.completedFuture(result));
 
-    String response = service.bookTicket("trip-456", "Jane Doe").join();
+    String response = service.bookTicket("trip-456").join();
     assertEquals("Transaction failed.", response);
   }
 
@@ -227,7 +227,7 @@ public class McpToolboxServiceTest {
     when(mockTool.execute(anyMap()))
         .thenReturn(CompletableFuture.failedFuture(new RuntimeException("boom")));
 
-    String response = service.bookTicket("trip-456", "Jane Doe").join();
+    String response = service.bookTicket("trip-456").join();
     assertEquals("Transaction failed.", response);
   }
 

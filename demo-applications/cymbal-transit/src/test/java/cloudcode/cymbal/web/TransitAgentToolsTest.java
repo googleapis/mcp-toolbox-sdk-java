@@ -64,12 +64,12 @@ public class TransitAgentToolsTest {
 
   @Test
   void testBookTicket() {
-    when(mockService.bookTicket("trip-456", "Jane Doe"))
+    when(mockService.bookTicket("trip-456"))
         .thenReturn(CompletableFuture.completedFuture("Booking confirmed"));
 
-    String result = tools.bookTicket("trip-456", "Jane Doe");
+    String result = tools.bookTicket("trip-456");
     assertEquals("Booking confirmed", result);
-    verify(mockService).bookTicket("trip-456", "Jane Doe");
+    verify(mockService).bookTicket("trip-456");
   }
 
   @Test

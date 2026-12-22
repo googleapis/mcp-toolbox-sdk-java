@@ -140,8 +140,8 @@ class TransitAgentTools {
   }
 
   @Tool("Book a ticket for a passenger using a specific trip ID.")
-  public String bookTicket(String tripId, String passengerName) {
-    return mcpService.bookTicket(tripId, passengerName).join();
+  public String bookTicket(String tripId) {
+    return mcpService.bookTicket(tripId).join();
   }
 
   @Tool("Semantic search for transit policies regarding luggage, pets, refunds, and general rules.")
@@ -269,7 +269,7 @@ class McpToolboxService {
             });
   }
 
-  public CompletableFuture<String> bookTicket(String tripId, String passengerName) {
+  public CompletableFuture<String> bookTicket(String tripId) {
     AuthTokenGetter toolAuthGetter =
         () -> CompletableFuture.completedFuture(idToken != null ? idToken : "");
     return mcpClient
