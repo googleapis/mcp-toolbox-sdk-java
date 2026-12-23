@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.1.0](https://github.com/googleapis/mcp-toolbox-sdk-java/compare/v1.0.0...v1.1.0) (2026-12-22)
+
+
+### Features
+
+* add Spring Boot MCP Toolbox PostgreSQL example application ([#87](https://github.com/googleapis/mcp-toolbox-sdk-java/issues/87)) ([1fc9637](https://github.com/googleapis/mcp-toolbox-sdk-java/commit/1fc9637f33d204c823c9f74734ba61c03efcf28d))
+* **demo:** update cymbal-transit to Java SDK 1.0.0 and add comprehensive tests ([#88](https://github.com/googleapis/mcp-toolbox-sdk-java/issues/88)) ([262869c](https://github.com/googleapis/mcp-toolbox-sdk-java/commit/262869c2eb6619da46fa4347c5bbc98c4382462c))
+
+
+### Bug Fixes
+
+* block redirects, check handshake status, drop default cookie jar ([#94](https://github.com/googleapis/mcp-toolbox-sdk-java/issues/94)) ([12cb742](https://github.com/googleapis/mcp-toolbox-sdk-java/commit/12cb74245f850e870adf86b7337ebe1c5ba0e67e))
+* encode toolset names as a single URL path segment ([#93](https://github.com/googleapis/mcp-toolbox-sdk-java/issues/93)) ([65b1f61](https://github.com/googleapis/mcp-toolbox-sdk-java/commit/65b1f61dbc3534af82528a419d0e9b2a9c2139fd))
+* isolate tool auth tokens, enforce auth requirements, hide auth-sourced parameters ([#95](https://github.com/googleapis/mcp-toolbox-sdk-java/issues/95)) ([20bfdbc](https://github.com/googleapis/mcp-toolbox-sdk-java/commit/20bfdbcbf55ce8f7a08374f7dc80a1836a1d4525))
+
+
+### Miscellaneous Chores
+
+* **main:** release 1.0.1-SNAPSHOT ([#86](https://github.com/googleapis/mcp-toolbox-sdk-java/issues/86)) ([1f6c785](https://github.com/googleapis/mcp-toolbox-sdk-java/commit/1f6c78590c778de4ed1ba9dac397db8f40f2e10b))
+
 ## [1.0.0](https://github.com/googleapis/mcp-toolbox-sdk-java/compare/v0.2.0...v1.0.0) (2026-09-09)
 
 
